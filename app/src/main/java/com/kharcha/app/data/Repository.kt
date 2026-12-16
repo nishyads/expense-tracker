@@ -117,8 +117,13 @@ class Repository(private val dao: AppDao, private val settings: Settings) {
             kotlin.math.abs(o.time - t.time) <= days * day
 
         fun asCardBill(x: TxnEntity) = x.copy(kind = Kinds.TRANSFER, category = Categories.CARD_PAYMENT, needsReview = false, personId = null)
-        fun asSelf(x: TxnEntity, out: Boolean) =
-            x.copy(kind = if (out) Kinds.SELF_OUT else Kinds.SELF_IN, category = Categories.TRANSFERS, needsReview = false, personId = null)
+        fun nameOf(id: Long?) = accounts.firstOrNull { it.id == id }?.name ?: "your other account"
+        // Named after the other side: "To Kotak ••5678" / "From SBI ••4321".
+        fun asSelf(x: TxnEntity, out: Boolean, other: TxnEntity) = x.copy(
+            kind = if (out) Kinds.SELF_OUT else Kinds.SELF_IN,
+            merchant = (if (out) "To " else "From ") + nameOf(other.accountId),
+            category = Categories.TRANSFERS, needsReview = false, personId = null,
+        )
 
         when {
             acc.isCard && t.kind == Kinds.CARD_PAYMENT -> {
@@ -131,15 +136,15 @@ class Repository(private val dao: AppDao, private val settings: Settings) {
                 }
                 if (t.amountPaise >= SELF_TRANSFER_MIN && t.personId == null) {
                     all.firstOrNull { near(it, 2) && it.kind == Kinds.INCOME && it.personId == null && it.accountId != t.accountId && isBank(it.accountId) }?.let {
-                        dao.updateTxn(asSelf(it, out = false))
-                        val updated = asSelf(t, out = true); dao.updateTxn(updated); return updated
+                        dao.updateTxn(asSelf(it, out = false, other = t))
+                        val updated = asSelf(t, out = true, other = it); dao.updateTxn(updated); return updated
                     }
                 }
             }
             !acc.isCard && t.kind == Kinds.INCOME && t.amountPaise >= SELF_TRANSFER_MIN && t.personId == null -> {
                 all.firstOrNull { near(it, 2) && it.kind == Kinds.SPEND && it.personId == null && it.accountId != t.accountId && isBank(it.accountId) }?.let {
-                    dao.updateTxn(asSelf(it, out = true))
-                    val updated = asSelf(t, out = false); dao.updateTxn(updated); return updated
+                    dao.updateTxn(asSelf(it, out = true, other = t))
+                    val updated = asSelf(t, out = false, other = it); dao.updateTxn(updated); return updated
                 }
             }
         }

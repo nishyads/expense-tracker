@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -83,14 +84,24 @@ class Walkthrough {
         val arrow = compose.onAllNodes(hasContentDescription("Back"))
         if (arrow.fetchSemanticsNodes().isNotEmpty()) arrow.onFirst().performClick()
         else instr.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-        compose.waitForIdle()
+        settle()
     }
 
-    private fun tab(label: String) = compose.onNode(
-        hasText(label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab),
-    ).performClick()
+    /** Lets screen changes finish before the next step looks for something. */
+    private fun settle() { compose.waitForIdle(); Thread.sleep(700); compose.waitForIdle() }
 
-    private fun click(text: String) = compose.onAllNodesWithText(text).onFirst().performClick()
+    private fun tab(label: String) {
+        compose.onNode(hasText(label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick()
+        settle()
+    }
+
+    private fun click(text: String) { compose.onAllNodesWithText(text).onFirst().performClick(); settle() }
+
+    /** Scrolls the list until a row with this text is on screen, then taps it. */
+    private fun scrollToAndClick(text: String) {
+        compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText(text))
+        click(text)
+    }
     private fun swipeUp() = compose.onAllNodes(hasScrollAction()).onFirst().performTouchInput { swipeUp() }
     private fun swipeDown() = compose.onAllNodes(hasScrollAction()).onFirst().performTouchInput { swipeDown() }
 
@@ -150,11 +161,11 @@ class Walkthrough {
         step("spends") { tab("Spends"); shot("spends") }
         step("spend detail") { click("Swiggy"); shot("txn-detail"); swipeUp(); shot("txn-detail-bottom"); back() }
         step("sbi list") { click("SBI ••4321"); shot("spends-sbi-transfers") }
-        step("card bill row") { click("Billdesk"); shot("txn-card-bill"); back() }
-        step("transfer row") { click("Kotak ••5678"); shot("spends-kotak") ; compose.onAllNodesWithText("between your accounts", substring = true).onFirst().performClick(); shot("txn-transfer"); back() }
+        step("card bill row") { scrollToAndClick("Billdesk"); shot("txn-card-bill"); back() }
+        step("transfer row") { click("Kotak ••5678"); shot("spends-kotak"); scrollToAndClick("From SBI ••4321"); shot("txn-transfer"); back() }
         step("dont track") {
             click("All accounts")
-            click("Kapoor Traders")
+            scrollToAndClick("Kapoor Traders")
             swipeUp()
             compose.onAllNodes(isToggleable()).onLast().performClick()
             shot("txn-dont-track")
