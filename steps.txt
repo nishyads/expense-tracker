@@ -1,0 +1,30 @@
+OK   home
+OK   home scroll
+OK   needs a tag
+OK   tag to new person
+OK   tag second
+OK   back home
+OK   people
+OK   person
+OK   add emi
+OK   record payment
+OK   people after
+OK   all-in-one home check
+OK   spends
+OK   spend detail
+OK   sbi list
+OK   card bill row
+OK   transfer row
+OK   dont track
+OK   card cycle filter
+OK   charts
+OK   home again
+OK   more
+OK   not tracked
+OK   accounts
+OK   card limit
+OK   account balance
+OK   merge
+OK   month start popup
+OK   dark mode
+OK   card only mode

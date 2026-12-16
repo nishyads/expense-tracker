@@ -1,0 +1,8 @@
+
+com.kharcha.app.Walkthrough:.
+
+Time: 111.504
+
+OK (1 test)
+
+
