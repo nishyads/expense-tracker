@@ -62,6 +62,9 @@ abstract class AppDao {
     @Query("UPDATE txns SET accountId = :to WHERE accountId = :from")
     abstract suspend fun moveTxns(from: Long, to: Long)
 
+    @Query("UPDATE emis SET accountId = :to WHERE accountId = :from")
+    abstract suspend fun moveEmis(from: Long, to: Long)
+
     // People
     @Query("SELECT * FROM people WHERE archived = 0 ORDER BY name COLLATE NOCASE")
     abstract fun people(): Flow<List<PersonEntity>>

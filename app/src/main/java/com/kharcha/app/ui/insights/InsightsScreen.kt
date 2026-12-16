@@ -66,6 +66,8 @@ fun InsightsScreen(onBack: () -> Unit) {
     val cats by remember { app.repository.categories }.collectAsStateWithLifecycle(initialValue = emptyList())
     var offset by rememberSaveable { mutableIntStateOf(0) }
     var mineOnly by rememberSaveable { mutableStateOf(true) }
+    var sourceName by rememberSaveable { mutableStateOf(Ledger.Source.ALL.name) }
+    val source = Ledger.Source.valueOf(sourceName)
 
     Scaffold(
         topBar = {
@@ -78,14 +80,15 @@ fun InsightsScreen(onBack: () -> Unit) {
         val s = snapshot ?: return@Scaffold
         val today = LocalDate.now()
         val month = YearMonth.from(today).plusMonths(offset.toLong())
-        val byCat = Ledger.byCategory(s, month.atDay(1), month.atEndOfMonth(), mineOnly)
+        val byCat = Ledger.byCategory(s, month.atDay(1), month.atEndOfMonth(), mineOnly, source)
+        val tracked = s.visible.filter { Ledger.inSource(s, it, source) }
         val total = byCat.sumOf { it.second }
         val maxCat = byCat.maxOfOrNull { it.second } ?: 1L
 
         // Last six months of spending, yours and others'.
         val months = (5 downTo 0).map { YearMonth.from(today).minusMonths(it.toLong()) }
         val trend = months.map { m ->
-            val inMonth = s.visible.filter { YearMonth.from(it.time.toLocalDate()) == m }
+            val inMonth = tracked.filter { YearMonth.from(it.time.toLocalDate()) == m }
             Triple(
                 m,
                 inMonth.filter { it.personId == null }.sumOf { Ledger.spendEffect(it) },
@@ -94,7 +97,7 @@ fun InsightsScreen(onBack: () -> Unit) {
         }
         val maxMonth = trend.maxOfOrNull { it.second + it.third }?.coerceAtLeast(1) ?: 1L
         val recurring = Ledger.recurring(s, today)
-        val othersThisMonth = s.visible.filter { YearMonth.from(it.time.toLocalDate()) == month && it.personId != null }
+        val othersThisMonth = tracked.filter { YearMonth.from(it.time.toLocalDate()) == month && it.personId != null }
             .groupBy { it.personId }.mapValues { (_, l) -> l.sumOf { Ledger.spendEffect(it) } }.filter { it.value > 0 }
 
         LazyColumn(Modifier.fillMaxSize().padding(top = inner.calculateTopPadding()), contentPadding = PaddingValues(bottom = 32.dp)) {
@@ -110,9 +113,24 @@ fun InsightsScreen(onBack: () -> Unit) {
             }
             item {
                 Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Ledger.Source.entries.forEach { src ->
+                        FilterChip(selected = source == src, onClick = { sourceName = src.name }, label = { Text(src.label) })
+                    }
+                }
+            }
+            item {
+                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = mineOnly, onClick = { mineOnly = true }, label = { Text("Just mine") })
                     FilterChip(selected = !mineOnly, onClick = { mineOnly = false }, label = { Text("Including others") })
                 }
+            }
+            item {
+                Text(
+                    "Card bill payments and money moved between your own accounts are never counted here.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                )
             }
 
             item { SectionTitle("By category") }

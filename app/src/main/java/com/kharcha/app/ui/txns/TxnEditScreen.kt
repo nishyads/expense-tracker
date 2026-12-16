@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kharcha.app.data.Kinds
 import com.kharcha.app.data.TxnEntity
+import com.kharcha.app.data.isCard
 import com.kharcha.app.data.toLocalDate
 import com.kharcha.app.domain.Categories
 import com.kharcha.app.domain.Categorizer
@@ -106,8 +107,9 @@ fun TxnEditScreen(id: Long, onDone: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
 
     val isIncome = kind == Kinds.INCOME
-    val isOut = kind == Kinds.SPEND
+    val isOut = Kinds.isOut(kind)
     val canRemember = !manual && original.merchantKey.isNotBlank() && (kind == Kinds.SPEND || kind == Kinds.INCOME || kind == Kinds.REFUND)
+    val onBankAccount = snapshot?.account(original.accountId)?.isCard == false
 
     fun save() {
         val paise = parseRupees(amount)
@@ -119,8 +121,13 @@ fun TxnEditScreen(id: Long, onDone: () -> Unit) {
             merchantKey = if (manual) (Categorizer.merchantKey(merchant, null) ?: "") else original.merchantKey,
             kind = kind,
             accountId = accountId,
-            category = if (kind == Kinds.INCOME) Categories.INCOME else category,
-            personId = personId,
+            category = when (kind) {
+                Kinds.INCOME -> Categories.INCOME
+                Kinds.SELF_IN, Kinds.SELF_OUT -> Categories.TRANSFERS
+                Kinds.TRANSFER, Kinds.CARD_PAYMENT -> Categories.CARD_PAYMENT
+                else -> category
+            },
+            personId = if (kind == Kinds.SPEND || kind == Kinds.REFUND || kind == Kinds.INCOME) personId else null,
             excluded = excluded,
             note = note.trim(),
             time = time,
@@ -188,6 +195,20 @@ fun TxnEditScreen(id: Long, onDone: () -> Unit) {
                     value = merchant, onValueChange = { merchant = it }, label = { Text("Name") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words), modifier = Modifier.fillMaxWidth(),
                 )
+                // What kind of money movement this was (bank accounts only).
+                if (onBankAccount && original.kind != Kinds.REFUND) {
+                    Text("What was this?", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (Kinds.isOut(original.kind)) {
+                            FilterChip(selected = kind == Kinds.SPEND, onClick = { kind = Kinds.SPEND }, label = { Text("A spend") })
+                            FilterChip(selected = kind == Kinds.SELF_OUT, onClick = { kind = Kinds.SELF_OUT }, label = { Text("Moved to my other account") })
+                            FilterChip(selected = kind == Kinds.TRANSFER, onClick = { kind = Kinds.TRANSFER }, label = { Text("Paid my card bill") })
+                        } else {
+                            FilterChip(selected = kind == Kinds.INCOME, onClick = { kind = Kinds.INCOME }, label = { Text("Money in") })
+                            FilterChip(selected = kind == Kinds.SELF_IN, onClick = { kind = Kinds.SELF_IN }, label = { Text("From my other account") })
+                        }
+                    }
+                }
             }
 
             if (kind == Kinds.SPEND || kind == Kinds.REFUND || kind == Kinds.INCOME) {
@@ -217,13 +238,12 @@ fun TxnEditScreen(id: Long, onDone: () -> Unit) {
                     rememberIt,
                 ) { rememberIt = it }
             }
-            if (kind != Kinds.CARD_PAYMENT && kind != Kinds.TRANSFER) {
-                SwitchRow(
-                    "Leave out of totals",
-                    "For example a purchase that was turned into an EMI (add the EMI under People instead).",
-                    excluded,
-                ) { excluded = it }
-            }
+            SwitchRow(
+                "Don't track this",
+                if (canRemember) "Hides it from every list and total. With the switch above on, everything from \"${original.merchant}\" is hidden too."
+                else "Hides it from every list and total. You can bring it back from More → Not tracked.",
+                excluded,
+            ) { excluded = it }
             OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Note") }, modifier = Modifier.fillMaxWidth())
 
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -267,6 +287,8 @@ private fun kindLabel(kind: String) = when (kind) {
     Kinds.REFUND -> "Refund"
     Kinds.CARD_PAYMENT -> "Card bill payment received (not counted as spending)"
     Kinds.TRANSFER -> "Paid towards your credit card (not counted as spending)"
+    Kinds.SELF_OUT -> "Moved to your other account (not counted as spending)"
+    Kinds.SELF_IN -> "From your other account (not counted as income)"
     else -> kind
 }
 

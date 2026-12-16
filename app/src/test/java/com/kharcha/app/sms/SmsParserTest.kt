@@ -125,6 +125,25 @@ class SmsParserTest {
         assertNull(p("+919876543210", "Sent Rs.500 to you"))
     }
 
+    @Test fun creditFromSomeoneElsesAccountPicksYours() {
+        val a = p("VM-SBIINB", "Rs 2,000.00 credited to your A/c XX4321 on 14-12-26 from A/c XX9988 of RAHUL SHARMA. Avl Bal Rs 29,982.10 -SBI")!!
+        assertEquals(SmsKind.CREDIT, a.kind)
+        assertEquals("4321", a.last4)
+        val b = p("VM-SBIINB", "A/c XX9988 has transferred Rs 1,500.00 to your A/c XX4321 on 14-12-26 via IMPS. -SBI")!!
+        assertEquals("4321", b.last4)
+        assertEquals(SmsKind.CREDIT, b.kind)
+        val c = p("VM-KOTAKB", "IMPS of Rs 3,000.00 from A/c XX7777 credited to Kotak Bank A/c XX5678 on 14-Dec-26")!!
+        assertEquals("5678", c.last4)
+        assertEquals(listOf("5678", "7777"), c.last4Candidates)
+    }
+
+    @Test fun debitToSomeoneElsesAccountPicksYours() {
+        val r = p("VM-SBIINB", "Your A/c XX4321 debited by Rs 10,000.00 on 14-12-26 and credited to A/c XX5678 (IMPS Ref 4345). -SBI")!!
+        assertEquals(SmsKind.DEBIT, r.kind)
+        assertEquals("4321", r.last4)
+        assertEquals(listOf("4321", "5678"), r.last4Candidates)
+    }
+
     @Test fun namesReadNicely() {
         assertEquals("Raju Tea Stall", SmsParser.titleCase("RAJU TEA STALL"))
         assertEquals("Amazon Pay India", SmsParser.titleCase("AMAZON PAY INDIA"))

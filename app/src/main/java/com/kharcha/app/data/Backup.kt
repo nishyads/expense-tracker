@@ -25,7 +25,7 @@ object Backup {
                     put("id", a.id); put("bank", a.bank); put("type", a.type); put("last4", a.last4); put("name", a.name)
                     put("hidden", a.hidden); putOpt("balance", a.balancePaise); put("balanceAt", a.balanceAt)
                     putOpt("limit", a.limitPaise); put("limitAt", a.limitAt); put("statementDay", a.statementDay); put("dueDay", a.dueDay)
-                    putOpt("statement", a.statementPaise); putOpt("minDue", a.minDuePaise); putOpt("dueDate", a.dueDate); put("statementAt", a.statementAt)
+                    putOpt("statement", a.statementPaise); putOpt("minDue", a.minDuePaise); putOpt("dueDate", a.dueDate); put("statementAt", a.statementAt); putOpt("mergedInto", a.mergedIntoId)
                 })
             }
         })
@@ -47,7 +47,7 @@ object Backup {
         })
         put("rules", JSONArray().apply {
             d.rules.forEach { r ->
-                put(JSONObject().apply { put("key", r.merchantKey); putOpt("category", r.category); putOpt("personId", r.personId); put("personSet", r.personSet) })
+                put(JSONObject().apply { put("key", r.merchantKey); putOpt("category", r.category); putOpt("personId", r.personId); put("personSet", r.personSet); put("ignore", r.ignore) })
             }
         })
         put("emis", JSONArray().apply {
@@ -82,6 +82,7 @@ object Backup {
                     statementDay = a.optInt("statementDay", 3), dueDay = a.optInt("dueDay", 20),
                     statementPaise = a.longOrNull("statement"), minDuePaise = a.longOrNull("minDue"),
                     dueDate = a.longOrNull("dueDate"), statementAt = a.optLong("statementAt"),
+                    mergedIntoId = a.longOrNull("mergedInto"),
                 )
             },
             txns = o.optJSONArray("txns").map { t ->
@@ -96,7 +97,7 @@ object Backup {
             people = o.optJSONArray("people").map { PersonEntity(it.getLong("id"), it.getString("name"), it.optBoolean("archived")) },
             categories = o.optJSONArray("categories").map { CategoryEntity(it.getString("name"), it.optString("emoji", "📦"), it.optInt("sort", 100)) },
             rules = o.optJSONArray("rules").map {
-                RuleEntity(it.getString("key"), it.strOrNull("category"), it.longOrNull("personId"), it.optBoolean("personSet"))
+                RuleEntity(it.getString("key"), it.strOrNull("category"), it.longOrNull("personId"), it.optBoolean("personSet"), it.optBoolean("ignore"))
             },
             emis = o.optJSONArray("emis").map { e ->
                 EmiEntity(

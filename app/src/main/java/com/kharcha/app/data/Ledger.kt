@@ -24,8 +24,11 @@ data class Snapshot(
 ) {
     private val visibleIds = accounts.filter { !it.hidden }.map { it.id }.toSet()
 
-    /** Transactions in visible accounts (or manual ones with no account), newest first. */
-    val visible: List<TxnEntity> = txns.filter { it.accountId == null || it.accountId in visibleIds }
+    /** Tracked transactions in visible accounts (or manual ones with no account), newest first. */
+    val visible: List<TxnEntity> = txns.filter { !it.excluded && (it.accountId == null || it.accountId in visibleIds) }
+
+    /** Transactions marked "don't track" (deleted ones excluded). */
+    val notTracked: List<TxnEntity> = txns.filter { it.excluded && it.accountId != -1L }
 
     val cards get() = accounts.filter { it.isCard && !it.hidden }
     val banks get() = accounts.filter { !it.isCard && !it.hidden }
@@ -117,7 +120,7 @@ object Ledger {
             emiMinePaise = emiMine,
             emiOthersPaise = emiOthers,
             byPerson = perPerson.entries.sortedByDescending { it.value }.map { it.key to it.value },
-            txns = inCycle.sortedByDescending { it.time },
+            txns = inCycle.filter { !it.excluded }.sortedByDescending { it.time },
             lastBill = lastBill(s, card, today),
         )
     }
@@ -173,10 +176,19 @@ object Ledger {
         )
     }
 
-    /** My spending by category for the given dates, across all visible accounts. */
-    fun byCategory(s: Snapshot, from: LocalDate, to: LocalDate, mineOnly: Boolean): List<Pair<String, Long>> =
+    enum class Source(val label: String) { ALL("All"), CARD("Card only"), BANK("Bank only") }
+
+    fun inSource(s: Snapshot, t: TxnEntity, source: Source): Boolean = when (source) {
+        Source.ALL -> true
+        Source.CARD -> s.account(t.accountId)?.isCard == true
+        Source.BANK -> s.account(t.accountId)?.isCard != true
+    }
+
+    /** Spending by category for the given dates, from the chosen accounts. */
+    fun byCategory(s: Snapshot, from: LocalDate, to: LocalDate, mineOnly: Boolean, source: Source = Source.ALL): List<Pair<String, Long>> =
         s.visible.filter { val d = it.time.toLocalDate(); !d.isBefore(from) && !d.isAfter(to) }
             .filter { !mineOnly || it.personId == null }
+            .filter { inSource(s, it, source) }
             .groupBy { it.category }
             .mapValues { (_, l) -> l.sumOf { spendEffect(it) } }
             .filter { it.value > 0 }

@@ -77,8 +77,9 @@ class Repository(private val dao: AppDao, private val settings: Settings) {
             else -> rule?.category ?: guessed ?: Categories.OTHER
         }
         val personId = if (rule?.personSet == true) rule.personId else null
+        val ignored = rule?.ignore == true
         // Only spends we can't place go to "Needs a tag".
-        val review = kind == Kinds.SPEND && rule == null && (guessed == null || p.merchant == null)
+        val review = !ignored && kind == Kinds.SPEND && rule == null && (guessed == null || p.merchant == null)
 
         val t = TxnEntity(
             accountId = acc.id,
@@ -90,12 +91,59 @@ class Repository(private val dao: AppDao, private val settings: Settings) {
             category = category,
             personId = personId,
             needsReview = review,
+            excluded = ignored,
             time = time,
             smsKey = key,
             smsBody = body,
         )
         val id = dao.insertTxn(t)
-        return if (id > 0) t.copy(id = id) else null
+        if (id <= 0) return null
+        val saved = t.copy(id = id)
+        return if (!ignored) pairTransfers(saved, acc) else saved
+    }
+
+    /**
+     * Spots money that only moved between your own accounts, so it isn't counted as spending or income:
+     * - a bank debit and an ICICI "payment received" of the same amount → paying the card bill;
+     * - a debit in one of your bank accounts and a credit of the same amount in another → a transfer.
+     * Returns the transaction as it now stands.
+     */
+    private suspend fun pairTransfers(t: TxnEntity, acc: AccountEntity): TxnEntity {
+        val accounts = dao.accountsNow()
+        fun isBank(id: Long?) = accounts.any { it.id == id && !it.isCard }
+        val all = dao.txnsNow()
+        val day = 24L * 3600 * 1000
+        fun near(o: TxnEntity, days: Long) = o.id != t.id && !o.excluded && o.amountPaise == t.amountPaise &&
+            kotlin.math.abs(o.time - t.time) <= days * day
+
+        fun asCardBill(x: TxnEntity) = x.copy(kind = Kinds.TRANSFER, category = Categories.CARD_PAYMENT, needsReview = false, personId = null)
+        fun asSelf(x: TxnEntity, out: Boolean) =
+            x.copy(kind = if (out) Kinds.SELF_OUT else Kinds.SELF_IN, category = Categories.TRANSFERS, needsReview = false, personId = null)
+
+        when {
+            acc.isCard && t.kind == Kinds.CARD_PAYMENT -> {
+                all.firstOrNull { near(it, 4) && it.kind == Kinds.SPEND && isBank(it.accountId) }
+                    ?.let { dao.updateTxn(asCardBill(it)) }
+            }
+            !acc.isCard && t.kind == Kinds.SPEND -> {
+                all.firstOrNull { near(it, 4) && it.kind == Kinds.CARD_PAYMENT }?.let {
+                    val updated = asCardBill(t); dao.updateTxn(updated); return updated
+                }
+                if (t.amountPaise >= SELF_TRANSFER_MIN && t.personId == null) {
+                    all.firstOrNull { near(it, 2) && it.kind == Kinds.INCOME && it.personId == null && it.accountId != t.accountId && isBank(it.accountId) }?.let {
+                        dao.updateTxn(asSelf(it, out = false))
+                        val updated = asSelf(t, out = true); dao.updateTxn(updated); return updated
+                    }
+                }
+            }
+            !acc.isCard && t.kind == Kinds.INCOME && t.amountPaise >= SELF_TRANSFER_MIN && t.personId == null -> {
+                all.firstOrNull { near(it, 2) && it.kind == Kinds.SPEND && it.personId == null && it.accountId != t.accountId && isBank(it.accountId) }?.let {
+                    dao.updateTxn(asSelf(it, out = true))
+                    val updated = asSelf(t, out = false); dao.updateTxn(updated); return updated
+                }
+            }
+        }
+        return t
     }
 
     private fun defaultLabel(kind: String, p: ParsedSms) = when (kind) {
@@ -108,11 +156,16 @@ class Repository(private val dao: AppDao, private val settings: Settings) {
 
     private suspend fun accountFor(p: ParsedSms): AccountEntity {
         val type = if (p.accountType == AccountType.CARD) AccountTypes.CARD else AccountTypes.BANK
-        val last4 = p.last4 ?: run {
+        // If the message names more than one account, prefer one we already know.
+        val known = dao.accountsNow().filter { it.bank == p.bank.name && it.type == type }
+        val last4 = p.last4Candidates.firstOrNull { c -> known.any { it.last4 == c } } ?: p.last4 ?: run {
             // No account number in the message: use the only account of that bank and type, if there is one.
-            dao.accountsNow().filter { it.bank == p.bank.name && it.type == type }.singleOrNull()?.last4 ?: ""
+            dao.accountsNow().filter { it.bank == p.bank.name && it.type == type && it.mergedIntoId == null }.singleOrNull()?.last4 ?: ""
         }
-        dao.findAccount(p.bank.name, type, last4)?.let { return it }
+        dao.findAccount(p.bank.name, type, last4)?.let { found ->
+            // Messages for a merged account go to the one it was merged into.
+            return found.mergedIntoId?.let { dao.account(it) } ?: found
+        }
         val name = buildString {
             append(p.bank.label)
             if (type == AccountTypes.CARD) append(" Card")
@@ -136,7 +189,7 @@ class Repository(private val dao: AppDao, private val settings: Settings) {
     suspend fun saveTxn(t: TxnEntity, remember: Boolean) {
         val saved = t.copy(needsReview = false)
         if (saved.id == 0L) dao.insertTxn(saved) else dao.updateTxn(saved)
-        if (remember && t.merchantKey.isNotBlank() && t.kind != Kinds.CARD_PAYMENT && t.kind != Kinds.TRANSFER) {
+        if (remember && t.merchantKey.isNotBlank() && (t.kind == Kinds.SPEND || t.kind == Kinds.INCOME || t.kind == Kinds.REFUND)) {
             val rk = ruleKey(t.kind, t.merchantKey)
             dao.upsertRule(
                 RuleEntity(
@@ -144,12 +197,15 @@ class Repository(private val dao: AppDao, private val settings: Settings) {
                     category = t.category.takeUnless { it in Categories.system },
                     personId = t.personId,
                     personSet = true,
+                    ignore = t.excluded,
                 ),
             )
-            dao.txnsNow().filter { it.id != t.id && it.needsReview && it.merchantKey == t.merchantKey && it.kind == t.kind }
-                .forEach { other ->
-                    dao.updateTxn(other.copy(category = t.category, personId = t.personId, needsReview = false))
-                }
+            dao.txnsNow().filter {
+                it.id != t.id && it.merchantKey == t.merchantKey && it.kind == t.kind &&
+                    (it.needsReview || it.excluded != t.excluded)
+            }.forEach { other ->
+                dao.updateTxn(other.copy(category = t.category, personId = t.personId, needsReview = false, excluded = t.excluded))
+            }
         }
     }
 
@@ -185,6 +241,21 @@ class Repository(private val dao: AppDao, private val settings: Settings) {
 
     suspend fun updateAccount(a: AccountEntity) = dao.updateAccount(a)
 
+    /** [from] is really the same account as [into]: move everything over and send its future messages there. */
+    suspend fun mergeAccount(from: AccountEntity, into: AccountEntity) {
+        if (from.id == into.id) return
+        dao.moveTxns(from.id, into.id)
+        dao.moveEmis(from.id, into.id)
+        // Anything earlier merged into [from] now points to [into] too.
+        dao.accountsNow().filter { it.mergedIntoId == from.id }.forEach { dao.updateAccount(it.copy(mergedIntoId = into.id)) }
+        var target = into
+        if ((from.balancePaise != null) && from.balanceAt > into.balanceAt && !into.isCard) {
+            target = target.copy(balancePaise = from.balancePaise, balanceAt = from.balanceAt)
+        }
+        if (target != into) dao.updateAccount(target)
+        dao.updateAccount(from.copy(mergedIntoId = into.id, hidden = true))
+    }
+
     suspend fun saveEmi(e: EmiEntity) = dao.upsertEmi(e)
     suspend fun deleteEmi(id: Long) = dao.deleteEmi(id)
 
@@ -204,6 +275,9 @@ class Repository(private val dao: AppDao, private val settings: Settings) {
         dao.replaceAll(d.accounts, d.txns, d.people, d.categories, d.rules, d.emis, d.settlements)
 
     companion object {
+        /** Self-transfers are matched only from ₹1,000 up, so a ₹200 Swiggy order and a friend's ₹200 aren't paired by chance. */
+        const val SELF_TRANSFER_MIN = 1_000_00L
+
         fun ruleKey(kind: String, merchantKey: String) = (if (kind == Kinds.INCOME) "in:" else "out:") + merchantKey
 
         fun smsKey(sender: String, body: String): String {

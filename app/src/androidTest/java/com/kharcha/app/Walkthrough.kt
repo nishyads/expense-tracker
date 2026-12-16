@@ -10,6 +10,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -148,12 +149,38 @@ class Walkthrough {
 
         step("spends") { tab("Spends"); shot("spends") }
         step("spend detail") { click("Swiggy"); shot("txn-detail"); swipeUp(); shot("txn-detail-bottom"); back() }
+        step("sbi list") { click("SBI ••4321"); shot("spends-sbi-transfers") }
+        step("card bill row") { click("Billdesk"); shot("txn-card-bill"); back() }
+        step("transfer row") { click("Kotak ••5678"); shot("spends-kotak") ; compose.onAllNodesWithText("between your accounts", substring = true).onFirst().performClick(); shot("txn-transfer"); back() }
+        step("dont track") {
+            click("All accounts")
+            click("Kapoor Traders")
+            swipeUp()
+            compose.onAllNodes(isToggleable()).onLast().performClick()
+            shot("txn-dont-track")
+            compose.onAllNodesWithText("Save").onLast().performClick()
+            shot("spends-after-dont-track")
+        }
         step("card cycle filter") { click("ICICI Card ••1234"); shot("spends-card-cycle") }
-        step("charts") { click("Charts"); shot("charts-top"); swipeUp(); shot("charts-middle"); swipeUp(); shot("charts-bottom"); back() }
+        step("charts") {
+            click("Charts"); shot("charts-all")
+            click("Card only"); shot("charts-card-only")
+            click("Bank only"); shot("charts-bank-only")
+            click("All"); swipeUp(); shot("charts-middle"); swipeUp(); shot("charts-bottom"); back()
+        }
 
         step("home again") { tab("Home"); shot("home-final"); swipeUp(); shot("home-final-middle"); swipeDown() }
         step("more") { tab("More"); shot("more"); swipeUp(); shot("more-bottom"); swipeDown() }
-        step("accounts") { click("Accounts and cards"); shot("accounts"); click("ICICI Card ••1234"); shot("account-dialog"); click("Cancel"); back() }
+        step("not tracked") { click("Not tracked"); shot("not-tracked"); back() }
+        step("accounts") { click("Accounts and cards"); shot("accounts"); click("ICICI Card ••1234"); shot("account-dialog"); click("Cancel") }
+        step("merge") {
+            click("SBI ••1111")
+            compose.onAllNodesWithText("Same as SBI ••4321").onFirst().performClick()
+            shot("merge-dialog")
+            click("Merge")
+            shot("accounts-after-merge")
+            back()
+        }
         step("dark mode") { click("Dark"); tab("Home"); shot("home-dark"); tab("Spends"); shot("spends-dark") }
 
         File(dir, "steps.txt").writeText(log.toString())
@@ -222,6 +249,20 @@ class Walkthrough {
         list += Triple("VM-KOTAKB", "Rs.5000.00 is credited to your Kotak Bank a/c XX5678 on ${today.minusDays(8)} by NEFT. Avl bal Rs.12,840.00", at(today.minusDays(8)))
         list += Triple("JD-KOTAKB", "Sent Rs.320.00 from Kotak Bank AC X5678 to zomato@hdfcbank on ${today.minusDays(2)}.UPI Ref 434512345680. Not you, https://kotak.com/KBANKT/Fraud", at(today.minusDays(2), 21))
         list += Triple("AX-KOTAKB", "Received Rs.500.00 in your Kotak Bank AC X5678 from rahul.k@okaxis on ${today.minusDays(1)}.UPI Ref:434512345681.", at(today.minusDays(1), 19))
+
+        // Savings moved SBI -> Kotak (should pair up as a transfer, not spend/income).
+        list += Triple("VM-SBIINB", "Your A/c XX4321 debited by Rs 10,000.00 on ${today.minusDays(4)} and credited to A/c XX5678 (IMPS Ref 434599). -SBI", at(today.minusDays(4), 9))
+        list += Triple("VM-KOTAKB", "Rs.10000.00 is credited to your Kotak Bank a/c XX5678 on ${today.minusDays(4)} by IMPS. Avl bal Rs.22,840.00", at(today.minusDays(4), 10))
+        // Money from a friend's account: must land in SBI ••4321, not create a new account.
+        list += Triple("VM-SBIINB", "Rs 2,000.00 credited to your A/c XX4321 on ${today.minusDays(3)} from A/c XX9988 of AMIT VERMA. Avl Bal Rs 29,982.10 -SBI", at(today.minusDays(3), 16))
+        // An old SBI account number (to test merging).
+        list += Triple("AD-SBIINB", "Your A/C XXXXX1111 Credited INR 300.00 on ${today.minusDays(6)} -Deposit by transfer from MR SURESH. Avl Bal INR 300.00-SBI", at(today.minusDays(6)))
+        // Card bill paid from SBI through a payment gateway (should pair with the ICICI "payment received").
+        if (!paid.isAfter(today)) list += Triple(
+            "VM-SBIUPI",
+            "Dear UPI user A/C X4321 debited by 5000.0 on date $paid trf to BILLDESK Refno 434512345690. If not u? call 1800111109. -SBI",
+            at(paid, 17),
+        )
 
         // Should all be ignored.
         list += Triple("VM-ICICIT", "123456 is the OTP for txn of INR 850.00 at SWIGGY on ICICI Bank Card XX1234. Do not share.", at(today))

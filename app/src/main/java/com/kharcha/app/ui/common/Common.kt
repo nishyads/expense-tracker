@@ -116,7 +116,7 @@ fun daysText(n: Int): String = when {
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
     Row(
-        modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 20.dp, bottom = 6.dp),
+        modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 28.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -145,10 +145,13 @@ fun EmptyState(title: String, body: String, modifier: Modifier = Modifier, actio
 @Composable
 fun CategoryBadge(emoji: String, modifier: Modifier = Modifier) {
     Box(
-        modifier.size(40.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
+        modifier.size(36.dp).background(MaterialTheme.colorScheme.surfaceContainer, CircleShape),
         contentAlignment = Alignment.Center,
-    ) { Text(emoji, style = MaterialTheme.typography.titleMedium) }
+    ) { Text(emoji, style = MaterialTheme.typography.bodyLarge) }
 }
+
+/** "ICICI Card ••1234" → "ICICI ••1234" for tight rows; custom names stay as they are. */
+fun com.kharcha.app.data.AccountEntity.shortName(): String = name.replace(" Card ••", " ••")
 
 @Composable
 fun PersonTag(name: String) {
@@ -176,7 +179,7 @@ fun emojiFor(category: String, cats: List<CategoryEntity>): String =
 fun TxnRow(t: TxnEntity, s: Snapshot, cats: List<CategoryEntity>, onClick: () -> Unit, showDate: Boolean = false) {
     val isIn = !Kinds.isOut(t.kind)
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CategoryBadge(emojiFor(t.category, cats))
@@ -192,11 +195,13 @@ fun TxnRow(t: TxnEntity, s: Snapshot, cats: List<CategoryEntity>, onClick: () ->
                     PersonTag(s.personName(t.personId))
                 }
             }
-            val acc = s.account(t.accountId)?.name ?: "Cash / manual"
+            val acc = s.account(t.accountId)?.shortName() ?: "Cash"
             val whenText = if (showDate) shortDate(t.time.toLocalDate()) + " · " + timeOf(t.time) else timeOf(t.time)
             val extra = when {
-                t.excluded -> " · left out"
+                t.excluded -> " · not tracked"
                 t.needsReview -> " · needs a tag"
+                Kinds.isSelf(t.kind) -> " · between your accounts"
+                t.kind == Kinds.TRANSFER -> " · card bill"
                 else -> " · " + t.category
             }
             Text(
@@ -212,7 +217,7 @@ fun TxnRow(t: TxnEntity, s: Snapshot, cats: List<CategoryEntity>, onClick: () ->
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = FontWeight.SemiBold,
             color = when {
-                t.excluded -> MaterialTheme.colorScheme.outline
+                t.excluded || Kinds.isSelf(t.kind) || t.kind == Kinds.TRANSFER -> MaterialTheme.colorScheme.outline
                 isIn -> moneyInColor()
                 else -> MaterialTheme.colorScheme.onSurface
             },

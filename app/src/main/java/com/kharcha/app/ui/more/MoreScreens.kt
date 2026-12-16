@@ -74,7 +74,7 @@ import java.io.File
 import java.time.LocalDate
 
 @Composable
-fun MoreScreen(onAccounts: () -> Unit, onCategories: () -> Unit, onMyEmis: () -> Unit) {
+fun MoreScreen(onAccounts: () -> Unit, onCategories: () -> Unit, onMyEmis: () -> Unit, onNotTracked: () -> Unit) {
     val app = app()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -101,6 +101,7 @@ fun MoreScreen(onAccounts: () -> Unit, onCategories: () -> Unit, onMyEmis: () ->
             NavRow("Accounts and cards", "Names, bill dates, hide an account", onAccounts)
             NavRow("Categories", "Add or remove categories", onCategories)
             NavRow("Your own EMIs", "EMIs on your card for your own purchases", onMyEmis)
+            NavRow("Not tracked", "Transactions and merchants you chose to hide", onNotTracked)
 
             SectionTitle("Messages")
             if (!hasSms) {
@@ -243,7 +244,7 @@ fun AccountsScreen(onBack: () -> Unit) {
                     modifier = Modifier.padding(20.dp),
                 )
             }
-            items(s.accounts, key = { it.id }) { a ->
+            items(s.accounts.filter { it.mergedIntoId == null }, key = { it.id }) { a ->
                 val count = s.txns.count { it.accountId == a.id }
                 Row(
                     Modifier.fillMaxWidth().clickable { editing = a }.padding(horizontal = 20.dp, vertical = 12.dp),
@@ -264,15 +265,24 @@ fun AccountsScreen(onBack: () -> Unit) {
         }
     }
     editing?.let { a ->
-        AccountDialog(a, onDismiss = { editing = null }) { saved ->
+        val others = snapshot?.accounts.orEmpty().filter { it.id != a.id && it.mergedIntoId == null }
+        AccountDialog(a, others, onDismiss = { editing = null }) { saved, mergeInto ->
             editing = null
-            app.appScope.launch { app.repository.updateAccount(saved) }
+            app.appScope.launch {
+                if (mergeInto != null) app.repository.mergeAccount(a, mergeInto) else app.repository.updateAccount(saved)
+            }
         }
     }
 }
 
 @Composable
-private fun AccountDialog(a: AccountEntity, onDismiss: () -> Unit, onSave: (AccountEntity) -> Unit) {
+private fun AccountDialog(
+    a: AccountEntity,
+    others: List<AccountEntity>,
+    onDismiss: () -> Unit,
+    onSave: (AccountEntity, AccountEntity?) -> Unit,
+) {
+    var mergeInto by remember { mutableStateOf<AccountEntity?>(null) }
     var name by remember { mutableStateOf(a.name) }
     var type by remember { mutableStateOf(a.type) }
     var statementDay by remember { mutableStateOf(a.statementDay.toString()) }
@@ -308,10 +318,27 @@ private fun AccountDialog(a: AccountEntity, onDismiss: () -> Unit, onSave: (Acco
                     Text("Hide this account", modifier = Modifier.weight(1f))
                     Switch(checked = hidden, onCheckedChange = { hidden = it })
                 }
+                if (others.isNotEmpty()) {
+                    Text("Not a separate account?", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        "If this is really one of your other accounts, pick it. Its transactions move there, and future messages go there too.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        others.forEach { o ->
+                            FilterChip(
+                                selected = mergeInto?.id == o.id,
+                                onClick = { mergeInto = if (mergeInto?.id == o.id) null else o },
+                                label = { Text("Same as ${o.name}") },
+                            )
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
             TextButton(onClick = {
+                if (mergeInto != null) { onSave(a, mergeInto); return@TextButton }
                 onSave(
                     a.copy(
                         name = name.trim().ifBlank { a.name },
@@ -320,8 +347,9 @@ private fun AccountDialog(a: AccountEntity, onDismiss: () -> Unit, onSave: (Acco
                         dueDay = dueDay.toIntOrNull()?.coerceIn(1, 31) ?: a.dueDay,
                         hidden = hidden,
                     ),
+                    null,
                 )
-            }) { Text("Save") }
+            }) { Text(if (mergeInto != null) "Merge" else "Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
@@ -360,6 +388,45 @@ fun CategoriesScreen(onBack: () -> Unit) {
         TextInputDialog(title = "New category", label = "Name", onDismiss = { adding = false }) {
             adding = false
             if (it.isNotBlank()) app.appScope.launch { app.repository.addCategory(it, emoji) }
+        }
+    }
+}
+
+
+// ---- Not tracked -------------------------------------------------------------------
+
+@Composable
+fun NotTrackedScreen(onBack: () -> Unit, onOpenTxn: (Long) -> Unit) {
+    val app = app()
+    val snapshot by remember { app.repository.snapshot }.collectAsStateWithLifecycle(initialValue = null)
+    val cats by remember { app.repository.categories }.collectAsStateWithLifecycle(initialValue = emptyList())
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Not tracked") },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            )
+        },
+    ) { inner ->
+        val s = snapshot ?: return@Scaffold
+        val list = s.notTracked
+        if (list.isEmpty()) {
+            com.kharcha.app.ui.common.EmptyState(
+                "Nothing hidden",
+                "Open any transaction and turn on \"Don't track this\" to hide it from the app.",
+                Modifier.padding(inner),
+            )
+            return@Scaffold
+        }
+        LazyColumn(Modifier.fillMaxSize().padding(top = inner.calculateTopPadding()), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item {
+                Text(
+                    "Tap one and turn off \"Don't track this\" to bring it back.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(20.dp),
+                )
+            }
+            items(list, key = { it.id }) { t -> com.kharcha.app.ui.common.TxnRow(t, s, cats, onClick = { onOpenTxn(t.id) }, showDate = true) }
         }
     }
 }

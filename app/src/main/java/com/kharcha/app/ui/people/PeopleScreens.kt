@@ -193,7 +193,7 @@ fun PersonScreen(personId: Long, onBack: () -> Unit, onOpenTxn: (Long) -> Unit) 
         val pid: Long? = if (isMe) null else personId
         val emis = s.emis.filter { it.personId == pid }
         val balance = if (isMe) null else Ledger.balances(s, today).firstOrNull { it.person.id == personId }
-        val txns = if (isMe) emptyList() else s.txns.filter { it.personId == personId && (it.accountId == null || s.account(it.accountId) != null) }
+        val txns = if (isMe) emptyList() else s.txns.filter { it.personId == personId && !it.excluded && (it.accountId == null || s.account(it.accountId) != null) }
         val payments = if (isMe) emptyList() else s.settlements.filter { it.personId == personId }
 
         LazyColumn(Modifier.fillMaxSize().padding(top = inner.calculateTopPadding()), contentPadding = PaddingValues(bottom = 32.dp)) {

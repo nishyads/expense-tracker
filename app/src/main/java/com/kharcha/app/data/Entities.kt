@@ -1,5 +1,6 @@
 package com.kharcha.app.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -21,8 +22,13 @@ object Kinds {
     const val CARD_PAYMENT = "CARD_PAYMENT"
     /** Bank money sent to pay the card bill. Never counted as spending. */
     const val TRANSFER = "TRANSFER"
+    /** Moved from this account to another of your own. Not spending. */
+    const val SELF_OUT = "SELF_OUT"
+    /** Arrived from another of your own accounts. Not income. */
+    const val SELF_IN = "SELF_IN"
 
-    fun isOut(kind: String) = kind == SPEND || kind == TRANSFER
+    fun isOut(kind: String) = kind == SPEND || kind == TRANSFER || kind == SELF_OUT
+    fun isSelf(kind: String) = kind == SELF_OUT || kind == SELF_IN
 }
 
 @Entity(tableName = "accounts", indices = [Index(value = ["bank", "type", "last4"], unique = true)])
@@ -47,6 +53,8 @@ data class AccountEntity(
     val dueDate: Long? = null,
     /** When the latest statement message arrived (millis). */
     val statementAt: Long = 0,
+    /** Set when this turned out to be the same as another account (e.g. a debit card number): its messages go there. */
+    val mergedIntoId: Long? = null,
 )
 
 val AccountEntity.isCard: Boolean get() = type == AccountTypes.CARD
@@ -67,7 +75,7 @@ data class TxnEntity(
     /** Who this was for (spends) or who paid it back (money in). Null means it's yours. */
     val personId: Long? = null,
     val needsReview: Boolean = false,
-    /** Left out of every total (e.g. a purchase later turned into an EMI). */
+    /** "Don't track": hidden from every list and total (kept so the SMS isn't read again). */
     val excluded: Boolean = false,
     val note: String = "",
     val time: Long,
@@ -98,6 +106,9 @@ data class RuleEntity(
     val personId: Long? = null,
     /** True when the person choice was "me" explicitly (so personId null is a real choice). */
     val personSet: Boolean = false,
+    /** Don't track anything from this merchant. */
+    @ColumnInfo(defaultValue = "0")
+    val ignore: Boolean = false,
 )
 
 /** A card EMI being paid for someone (or for you when personId is null). */

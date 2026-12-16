@@ -34,6 +34,8 @@ data class ParsedSms(
     val dueDate: LocalDate? = null,
     /** True when the message says it went to/towards a credit card (paying the card bill from a bank account). */
     val towardsCard: Boolean = false,
+    /** Every account/card number in the message, most likely to be yours first. */
+    val last4Candidates: List<String> = listOfNotNull(last4),
 )
 
 /**
@@ -85,7 +87,8 @@ object SmsParser {
             towardsCardRe.containsMatchIn(text) && !Regex("payment of|payment received|received on your", RegexOption.IGNORE_CASE).containsMatchIn(text)
         val isCard = !paysCard && isCardMessage(lower, sender)
         val type = if (isCard) AccountType.CARD else AccountType.BANK
-        val last4 = findLast4(text)
+        val candidates = findLast4s(text)
+        val last4 = candidates.firstOrNull()
         val balance = if (!isCard) balanceRe.find(text)?.let { toPaise(it.groupValues[1]) } else null
         val limit = limitRe.find(text)?.let { toPaise(it.groupValues[1]) }
 
@@ -96,7 +99,7 @@ object SmsParser {
                 ?: firstTxnAmount(text) ?: return null
             val min = Regex("min(?:imum)?(?:\\s+amount)?(?:\\s+amt)?(?:\\s+due)?(?:\\s+of)?[\\s:]*$CUR\\s*$NUM", RegexOption.IGNORE_CASE)
                 .find(text)?.let { toPaise(it.groupValues[1]) }
-            return ParsedSms(SmsKind.STATEMENT, bank, type, last4, total, minDuePaise = min, dueDate = findDueDate(text), availableLimitPaise = limit)
+            return ParsedSms(SmsKind.STATEMENT, bank, type, last4, total, minDuePaise = min, dueDate = findDueDate(text), availableLimitPaise = limit, last4Candidates = candidates)
         }
 
         val amount = firstTxnAmount(text) ?: return null
@@ -105,7 +108,7 @@ object SmsParser {
         if (isCard && ("payment of" in lower || "payment" in lower && ("received" in lower || "credited" in lower))
             && !("spent" in lower)
         ) {
-            return ParsedSms(SmsKind.CARD_PAYMENT, bank, type, last4, amount, availableLimitPaise = limit)
+            return ParsedSms(SmsKind.CARD_PAYMENT, bank, type, last4, amount, availableLimitPaise = limit, last4Candidates = candidates)
         }
 
         val kind = when {
@@ -127,6 +130,7 @@ object SmsParser {
             balancePaise = balance,
             availableLimitPaise = limit,
             towardsCard = towardsCard,
+            last4Candidates = candidates,
         )
     }
 
@@ -148,7 +152,7 @@ object SmsParser {
     /** Debit or credit, decided by whichever keyword appears first in the message. */
     private fun direction(lower: String): SmsKind? {
         val debit = Regex("\\b(debited|spent|sent|withdrawn|withdrawal|has a debit|debit of|paid|purchase|used at|used for|txn of|transferred to|transfer to)\\b").find(lower)?.range?.first
-        val credit = Regex("\\b(credited|received|deposited|has a credit|credit of)\\b").find(lower)?.range?.first
+        val credit = Regex("\\b(credited|received|deposited|has a credit|credit of|to your a/?c|to your account|in your a/?c)").find(lower)?.range?.first
         return when {
             debit == null && credit == null -> null
             credit == null -> SmsKind.DEBIT
@@ -179,15 +183,29 @@ object SmsParser {
         return d.movePointRight(2).setScale(0, java.math.RoundingMode.HALF_UP).toLong()
     }
 
-    private fun findLast4(text: String): String? {
+    /**
+     * Account/card numbers in the message, best guess for *yours* first. Messages about money
+     * arriving often name the sender's account too ("credited to your A/c X1234 from A/c X9988"),
+     * so numbers after "your" come first and numbers after "from", "by", "remitter" etc. come last.
+     */
+    fun findLast4s(text: String): List<String> {
+        val lower = text.lowercase()
+        data class Hit(val digits: String, val score: Int, val pos: Int)
+        val hits = mutableListOf<Hit>()
         last4Re.findAll(text).forEach { m ->
-            val digits = m.groupValues[1].filter { it.isDigit() }
-            // A date like "on 15-12" or a phone number shouldn't count; card/account tails are short with masking.
-            if (digits.length in 3..6 || m.groupValues[1].any { it == 'x' || it == 'X' || it == '*' }) {
-                return digits.takeLast(4)
+            val raw = m.groupValues[1]
+            val digits = raw.filter { it.isDigit() }
+            if (!(digits.length in 3..6 || raw.any { it == 'x' || it == 'X' || it == '*' })) return@forEach
+            val before = lower.substring(maxOf(0, m.range.first - 18), m.range.first)
+            val score = when {
+                Regex("\\b(your|ur|yr)\\s*(\\w+\\s+){0,3}$").containsMatchIn(before) -> 0
+                Regex("\\b(from|by|of|remitter|sender|beneficiary|payee|benef)\\s*(\\w+\\s+){0,2}$").containsMatchIn(before) -> 2
+                Regex("\\b(to|trf to|transfer to|credited to|sent to)\\s*(\\w+\\s+){0,2}$").containsMatchIn(before) && "debited" in lower -> 2
+                else -> 1
             }
+            hits += Hit(digits.takeLast(4), score, m.range.first)
         }
-        return null
+        return hits.sortedWith(compareBy({ it.score }, { it.pos })).map { it.digits }.distinct()
     }
 
     private val months = mapOf(

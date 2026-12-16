@@ -39,6 +39,7 @@ import com.kharcha.app.ui.insights.InsightsScreen
 import com.kharcha.app.ui.more.AccountsScreen
 import com.kharcha.app.ui.more.CategoriesScreen
 import com.kharcha.app.ui.more.MoreScreen
+import com.kharcha.app.ui.more.NotTrackedScreen
 import com.kharcha.app.ui.more.OnboardingScreen
 import com.kharcha.app.ui.people.PeopleScreen
 import com.kharcha.app.ui.people.PersonScreen
@@ -59,6 +60,7 @@ object Routes {
     const val INSIGHTS = "insights"
     const val ACCOUNTS = "accounts"
     const val CATEGORIES = "categories"
+    const val NOT_TRACKED = "not_tracked"
 
     fun txns(account: Long, cycle: Boolean) = "txns?account=$account&cycle=$cycle"
     fun txn(id: Long) = "txn/$id"
@@ -170,6 +172,7 @@ fun AppNav(openReview: Boolean, onReviewOpened: () -> Unit) {
                     onAccounts = { nav.navigate(Routes.ACCOUNTS) },
                     onCategories = { nav.navigate(Routes.CATEGORIES) },
                     onMyEmis = { nav.navigate(Routes.person(0)) },
+                    onNotTracked = { nav.navigate(Routes.NOT_TRACKED) },
                 )
             }
             composable(Routes.REVIEW) {
@@ -190,6 +193,9 @@ fun AppNav(openReview: Boolean, onReviewOpened: () -> Unit) {
             }
             composable(Routes.ACCOUNTS) {
                 AccountsScreen(onBack = { nav.popBackStack() })
+            }
+            composable(Routes.NOT_TRACKED) {
+                NotTrackedScreen(onBack = { nav.popBackStack() }, onOpenTxn = { nav.navigate(Routes.txn(it)) })
             }
             composable(Routes.CATEGORIES) {
                 CategoriesScreen(onBack = { nav.popBackStack() })

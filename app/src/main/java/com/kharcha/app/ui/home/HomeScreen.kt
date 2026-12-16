@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,6 +34,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -183,9 +186,9 @@ fun HomeScreen(
             }
 
             if (s.banks.isNotEmpty()) {
-                item { SectionTitle("This month in your bank accounts") }
+                item { SectionTitle("This month, bank accounts") }
                 item {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         MiniStat("Money in", "+" + rupeesShort(flow.inPaise), moneyInColor(), Modifier.weight(1f))
                         MiniStat("Spent", rupeesShort(flow.outPaise), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
                     }
@@ -193,8 +196,8 @@ fun HomeScreen(
             }
 
             item {
-                OutlinedButton(onClick = onInsights, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 20.dp)) {
-                    Text("Spending breakdown and charts")
+                TextButton(onClick = onInsights, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
+                    Text("Spending breakdown and charts →")
                 }
             }
         }
@@ -204,73 +207,75 @@ fun HomeScreen(
 @Composable
 private fun CardHero(c: CardCycle, today: LocalDate, onClick: () -> Unit) {
     val left = c.cycle.daysLeft(today)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
-        Column(Modifier.padding(20.dp)) {
+        Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(c.card.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                Text(c.card.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = muted)
             }
-            Text(
-                "${shortDate(c.cycle.start)} – ${shortDate(c.cycle.end)} · statement ${if (left == 0) "today" else "in $left day${if (left == 1) "" else "s"}"}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
-            )
-            Spacer(Modifier.height(16.dp))
-            Text("Your spend this cycle", style = MaterialTheme.typography.labelLarge)
-            Text(rupeesShort(c.myTotalPaise), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
-            if (c.emiMinePaise > 0) Text(
-                "incl. ${rupeesShort(c.emiMinePaise)} of your EMIs",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Spacer(Modifier.height(12.dp))
-            SplitBar(c.myTotalPaise, c.othersTotalPaise)
             Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth()) {
-                Column(Modifier.weight(1f)) {
-                    Text("On others", style = MaterialTheme.typography.labelMedium)
-                    Text(rupeesShort(c.othersTotalPaise), style = MaterialTheme.typography.titleMedium, color = MoneyColors.others, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                // ~60%: the cycle you're in now.
+                Column(Modifier.weight(0.6f).padding(end = 14.dp)) {
+                    Text("THIS CYCLE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                    Text("${shortDate(c.cycle.start)} – ${shortDate(c.cycle.end)}", style = MaterialTheme.typography.bodySmall, color = muted)
+                    Spacer(Modifier.height(8.dp))
+                    Text(rupeesShort(c.myTotalPaise), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+                    Text("your spend", style = MaterialTheme.typography.bodySmall, color = muted)
+                    Spacer(Modifier.height(8.dp))
+                    if (c.othersTotalPaise > 0) Text(
+                        "+ ${rupeesShort(c.othersTotalPaise)} on others",
+                        style = MaterialTheme.typography.bodySmall, color = MoneyColors.others, fontWeight = FontWeight.Medium,
+                    )
+                    Text("Bill so far ${rupeesShort(c.totalPaise)}", style = MaterialTheme.typography.bodySmall, color = muted)
+                    Text(
+                        "Closes " + (if (left == 0) "today" else "in $left day${if (left == 1) "" else "s"}"),
+                        style = MaterialTheme.typography.bodySmall, color = muted,
+                    )
                 }
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                    Text("Bill so far", style = MaterialTheme.typography.labelMedium)
-                    Text(rupeesShort(c.totalPaise), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                }
-            }
-            c.lastBill?.let { b ->
-                Spacer(Modifier.height(14.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.15f))
-                Spacer(Modifier.height(12.dp))
-                val dueIn = java.time.temporal.ChronoUnit.DAYS.between(today, b.dueDate).toInt()
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(if (b.fromStatement) "Last statement" else "Last cycle (worked out)", style = MaterialTheme.typography.labelMedium)
-                        Text(
-                            rupees(b.amountPaise) + (b.minDuePaise?.let { " · min ${rupeesShort(it)}" } ?: ""),
-                            style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
-                        )
-                    }
-                    when {
-                        b.isPaid -> Text("Paid ✓", color = moneyInColor(), fontWeight = FontWeight.SemiBold)
-                        else -> Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                if (b.paidPaise > 0) "${rupeesShort(b.leftPaise)} left" else "Due ${shortDate(b.dueDate)}",
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (dueIn <= 3) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
-                            Text(daysText(dueIn), style = MaterialTheme.typography.bodySmall)
+                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                // ~40%: the bill already generated.
+                Column(Modifier.weight(0.4f).padding(start = 14.dp)) {
+                    Text("LAST BILL", style = MaterialTheme.typography.labelSmall, color = muted, fontWeight = FontWeight.SemiBold)
+                    val b = c.lastBill
+                    if (b == null) {
+                        Spacer(Modifier.height(8.dp))
+                        Text("Shows after your first statement", style = MaterialTheme.typography.bodySmall, color = muted)
+                    } else {
+                        val dueIn = java.time.temporal.ChronoUnit.DAYS.between(today, b.dueDate).toInt()
+                        Text("due ${shortDate(b.dueDate)}", style = MaterialTheme.typography.bodySmall, color = muted)
+                        Spacer(Modifier.height(8.dp))
+                        Text(rupeesShort(b.amountPaise), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                        if (!b.fromStatement) Text("worked out", style = MaterialTheme.typography.bodySmall, color = muted)
+                        Spacer(Modifier.height(8.dp))
+                        when {
+                            b.isPaid -> Text("Paid ✓", style = MaterialTheme.typography.bodyMedium, color = moneyInColor(), fontWeight = FontWeight.SemiBold)
+                            else -> {
+                                Text(
+                                    if (b.paidPaise > 0) "${rupeesShort(b.leftPaise)} left" else "Unpaid",
+                                    style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+                                    color = if (dueIn <= 3) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(daysText(dueIn), style = MaterialTheme.typography.bodySmall, color = muted)
+                                b.minDuePaise?.let { Text("min ${rupeesShort(it)}", style = MaterialTheme.typography.bodySmall, color = muted) }
+                            }
                         }
                     }
                 }
             }
+            Spacer(Modifier.height(14.dp))
+            SplitBar(c.myTotalPaise, c.othersTotalPaise)
             c.card.limitPaise?.let { lim ->
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Available limit ${rupeesShort(lim)} (as of ${shortDate(c.card.limitAt.toLocalDate())})",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
+                    "Available limit ${rupeesShort(lim)} · as of ${shortDate(c.card.limitAt.toLocalDate())}",
+                    style = MaterialTheme.typography.bodySmall, color = muted,
                 )
             }
         }
@@ -279,13 +284,10 @@ private fun CardHero(c: CardCycle, today: LocalDate, onClick: () -> Unit) {
 
 @Composable
 private fun Balances(s: Snapshot, onOpenAccount: (Long) -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    ) {
+    Column(Modifier.fillMaxWidth()) {
         s.banks.forEach { a ->
             Row(
-                Modifier.fillMaxWidth().clickable { onOpenAccount(a.id) }.padding(horizontal = 16.dp, vertical = 12.dp),
+                Modifier.fillMaxWidth().clickable { onOpenAccount(a.id) }.padding(horizontal = 20.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -295,15 +297,15 @@ private fun Balances(s: Snapshot, onOpenAccount: (Long) -> Unit) {
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Text(a.balancePaise?.let { rupees(it) } ?: "—", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(a.balancePaise?.let { rupees(it) } ?: "—", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
             }
         }
         val known = s.banks.mapNotNull { it.balancePaise }
         if (s.banks.size > 1 && known.isNotEmpty()) {
-            HorizontalDivider()
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text("Total", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Text(rupees(known.sum()), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
+                Text("Total", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                Text(rupees(known.sum()), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -311,11 +313,9 @@ private fun Balances(s: Snapshot, onOpenAccount: (Long) -> Unit) {
 
 @Composable
 private fun MiniStat(label: String, value: String, color: androidx.compose.ui.graphics.Color, modifier: Modifier) {
-    Card(modifier, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-        Column(Modifier.padding(14.dp)) {
-            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = color)
-        }
+    Column(modifier) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = color)
     }
 }
 
@@ -323,13 +323,14 @@ private fun MiniStat(label: String, value: String, color: androidx.compose.ui.gr
 private fun NoticeCard(text: String, action: String, onClick: () -> Unit) {
     Card(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.6f)),
     ) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
             Spacer(Modifier.width(12.dp))
-            Text(text, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            Text(text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
             Text(action, color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.SemiBold)
         }
     }
