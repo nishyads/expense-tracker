@@ -109,6 +109,7 @@ class Walkthrough {
     @Test
     fun walkThrough() {
         app.settings.onboarded = true
+        app.settings.balancesConfirmedFor = java.time.YearMonth.now().toString()
         runBlocking {
             app.repository.seedIfEmpty()
             sampleMessages().forEach { (sender, body, time) -> app.repository.ingest(sender, body, time) }
@@ -185,6 +186,9 @@ class Walkthrough {
         step("more") { tab("More"); shot("more"); swipeUp(); shot("more-bottom"); swipeDown() }
         step("not tracked") { click("Not tracked"); shot("not-tracked"); back() }
         step("accounts") { click("Accounts and cards"); shot("accounts"); click("ICICI Card ••1234"); shot("account-dialog"); click("Cancel") }
+        step("account balance") {
+            click("SBI ••4321"); shot("account-balance-dialog"); click("Cancel")
+        }
         step("merge") {
             click("SBI ••1111")
             compose.onAllNodesWithText("Same as SBI ••4321").onFirst().performClick()
@@ -192,6 +196,13 @@ class Walkthrough {
             click("Merge")
             shot("accounts-after-merge")
             back()
+        }
+        step("month start popup") {
+            app.settings.balancesConfirmedFor = ""
+            tab("Spends"); tab("Home")
+            shot("month-start-popup")
+            click("Keep")
+            shot("home-after-month-start")
         }
         step("dark mode") { click("Dark"); tab("Home"); shot("home-dark"); tab("Spends"); shot("spends-dark") }
 

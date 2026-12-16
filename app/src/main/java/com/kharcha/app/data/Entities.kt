@@ -55,6 +55,9 @@ data class AccountEntity(
     val statementAt: Long = 0,
     /** Set when this turned out to be the same as another account (e.g. a debit card number): its messages go there. */
     val mergedIntoId: Long? = null,
+    /** Transactions before this time (millis) are hidden: "start fresh" for a messy bank history. 0 = show all. */
+    @ColumnInfo(defaultValue = "0")
+    val trackFrom: Long = 0,
 )
 
 val AccountEntity.isCard: Boolean get() = type == AccountTypes.CARD

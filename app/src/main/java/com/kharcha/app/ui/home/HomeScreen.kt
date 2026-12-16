@@ -86,6 +86,7 @@ fun HomeScreen(
     val snapshot by remember { app.repository.snapshot }.collectAsStateWithLifecycle(initialValue = null)
     val cats by remember { app.repository.categories }.collectAsStateWithLifecycle(initialValue = emptyList())
     var refreshing by remember { mutableStateOf(false) }
+    var monthPrompt by remember { mutableStateOf(true) }
     val hasPermission = SmsReader.hasPermission(context)
 
     Scaffold(
@@ -112,6 +113,20 @@ fun HomeScreen(
                 modifier = Modifier.padding(inner),
             ) { if (!hasPermission) OutlinedButton(onClick = { openAppSettings(context) }) { Text("Open app settings") } }
             return@Scaffold
+        }
+
+        val monthKey = YearMonth.from(today).toString()
+        if (monthPrompt && app.settings.monthStartPrompt && app.settings.balancesConfirmedFor != monthKey && s.banks.isNotEmpty()) {
+            MonthStartDialog(
+                s = s,
+                onLater = { monthPrompt = false },
+                onSave = { changes ->
+                    monthPrompt = false
+                    app.settings.balancesConfirmedFor = monthKey
+                    val at = monthStartMillis(today)
+                    scope.launch { changes.forEach { (a, paise) -> app.repository.setBalanceAt(a, paise, at) } }
+                },
+            )
         }
 
         val cycles = s.cards.map { Ledger.cardCycle(s, it, today) }
@@ -285,7 +300,8 @@ private fun CardHero(c: CardCycle, today: LocalDate, onClick: () -> Unit) {
 @Composable
 private fun Balances(s: Snapshot, onOpenAccount: (Long) -> Unit) {
     Column(Modifier.fillMaxWidth()) {
-        s.banks.forEach { a ->
+        val all = s.banks.map { it to Ledger.bankBalance(s, it) }
+        all.forEach { (a, b) ->
             Row(
                 Modifier.fillMaxWidth().clickable { onOpenAccount(a.id) }.padding(horizontal = 20.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -293,14 +309,14 @@ private fun Balances(s: Snapshot, onOpenAccount: (Long) -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text(a.name, style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        if (a.balancePaise != null) "as of ${shortDate(a.balanceAt.toLocalDate())}" else "balance not in messages yet",
+                        if (b != null) "as of ${shortDate(b.asOf.toLocalDate())}" else "tap Accounts to set the balance",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Text(a.balancePaise?.let { rupees(it) } ?: "—", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                Text(b?.let { rupees(it.paise) } ?: "—", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
             }
         }
-        val known = s.banks.mapNotNull { it.balancePaise }
+        val known = all.mapNotNull { it.second?.paise }
         if (s.banks.size > 1 && known.isNotEmpty()) {
             HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.outlineVariant)
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
@@ -335,3 +351,63 @@ private fun NoticeCard(text: String, action: String, onClick: () -> Unit) {
         }
     }
 }
+
+
+private fun monthStartMillis(today: LocalDate): Long =
+    YearMonth.from(today).atDay(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+/**
+ * First open of the month: each bank account's balance on the 1st, rolled over from last month.
+ * Keep them as they are, or type the real figure where it's different.
+ */
+@Composable
+private fun MonthStartDialog(
+    s: Snapshot,
+    onLater: () -> Unit,
+    onSave: (List<Pair<com.kharcha.app.data.AccountEntity, Long>>) -> Unit,
+) {
+    val today = LocalDate.now()
+    val at = monthStartMillis(today)
+    val rolled = remember { s.banks.associate { it.id to Ledger.bankBalanceAt(s, it, at) } }
+    val texts = remember {
+        androidx.compose.runtime.mutableStateMapOf<Long, String>().apply {
+            s.banks.forEach { a -> put(a.id, rolled[a.id]?.let { plain(it) } ?: "") }
+        }
+    }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onLater,
+        title = { Text("Starting balances for ${java.time.format.DateTimeFormatter.ofPattern("MMMM", java.util.Locale.ENGLISH).format(today)}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "Rolled over from last month. Change any that don't match your bank, then tap Keep.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                s.banks.forEach { a ->
+                    androidx.compose.material3.OutlinedTextField(
+                        value = texts[a.id] ?: "",
+                        onValueChange = { v -> texts[a.id] = v },
+                        label = { Text("${a.name} on the 1st (₹)") },
+                        singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val changes = s.banks.mapNotNull { a ->
+                    val v = com.kharcha.app.domain.parseRupees(texts[a.id] ?: "") ?: return@mapNotNull null
+                    if (v == rolled[a.id]) null else a to v
+                }
+                onSave(changes)
+            }) { Text("Keep") }
+        },
+        dismissButton = { TextButton(onClick = onLater) { Text("Later") } },
+    )
+}
+
+/** 12345.5 for editing (no ₹ or commas). */
+private fun plain(paise: Long): String =
+    if (paise % 100 == 0L) (paise / 100).toString() else "%d.%02d".format(paise / 100, kotlin.math.abs(paise % 100))

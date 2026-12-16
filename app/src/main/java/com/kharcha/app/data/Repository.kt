@@ -96,9 +96,22 @@ class Repository(private val dao: AppDao, private val settings: Settings) {
             smsKey = key,
             smsBody = body,
         )
-        val id = dao.insertTxn(t)
+        // The message names another of *your* accounts or your card: it's money moving between your own accounts.
+        val own = dao.accountsNow().filter { it.mergedIntoId == null && it.id != acc.id }
+        val otherOwn = p.last4Candidates.drop(1).firstNotNullOfOrNull { c -> own.firstOrNull { it.last4 == c } }
+        val tt = when {
+            otherOwn == null || ignored -> t
+            otherOwn.isCard && kind == Kinds.SPEND ->
+                t.copy(kind = Kinds.TRANSFER, category = Categories.CARD_PAYMENT, needsReview = false, personId = null)
+            !otherOwn.isCard && kind == Kinds.SPEND ->
+                t.copy(kind = Kinds.SELF_OUT, merchant = "To ${otherOwn.name}", category = Categories.TRANSFERS, needsReview = false, personId = null)
+            !otherOwn.isCard && kind == Kinds.INCOME ->
+                t.copy(kind = Kinds.SELF_IN, merchant = "From ${otherOwn.name}", category = Categories.TRANSFERS, needsReview = false, personId = null)
+            else -> t
+        }
+        val id = dao.insertTxn(tt)
         if (id <= 0) return null
-        val saved = t.copy(id = id)
+        val saved = tt.copy(id = id)
         return if (!ignored) pairTransfers(saved, acc) else saved
     }
 
@@ -127,22 +140,22 @@ class Repository(private val dao: AppDao, private val settings: Settings) {
 
         when {
             acc.isCard && t.kind == Kinds.CARD_PAYMENT -> {
-                all.firstOrNull { near(it, 4) && it.kind == Kinds.SPEND && isBank(it.accountId) }
+                all.firstOrNull { near(it, 4) && (it.kind == Kinds.SPEND || it.kind == Kinds.SELF_OUT) && isBank(it.accountId) }
                     ?.let { dao.updateTxn(asCardBill(it)) }
             }
-            !acc.isCard && t.kind == Kinds.SPEND -> {
+            !acc.isCard && (t.kind == Kinds.SPEND || t.kind == Kinds.SELF_OUT) -> {
                 all.firstOrNull { near(it, 4) && it.kind == Kinds.CARD_PAYMENT }?.let {
                     val updated = asCardBill(t); dao.updateTxn(updated); return updated
                 }
                 if (t.amountPaise >= SELF_TRANSFER_MIN && t.personId == null) {
-                    all.firstOrNull { near(it, 2) && it.kind == Kinds.INCOME && it.personId == null && it.accountId != t.accountId && isBank(it.accountId) }?.let {
+                    all.firstOrNull { near(it, 3) && (it.kind == Kinds.INCOME || it.kind == Kinds.SELF_IN) && it.personId == null && it.accountId != t.accountId && isBank(it.accountId) }?.let {
                         dao.updateTxn(asSelf(it, out = false, other = t))
                         val updated = asSelf(t, out = true, other = it); dao.updateTxn(updated); return updated
                     }
                 }
             }
-            !acc.isCard && t.kind == Kinds.INCOME && t.amountPaise >= SELF_TRANSFER_MIN && t.personId == null -> {
-                all.firstOrNull { near(it, 2) && it.kind == Kinds.SPEND && it.personId == null && it.accountId != t.accountId && isBank(it.accountId) }?.let {
+            !acc.isCard && (t.kind == Kinds.INCOME || t.kind == Kinds.SELF_IN) && t.amountPaise >= SELF_TRANSFER_MIN && t.personId == null -> {
+                all.firstOrNull { near(it, 3) && (it.kind == Kinds.SPEND || it.kind == Kinds.SELF_OUT) && it.personId == null && it.accountId != t.accountId && isBank(it.accountId) }?.let {
                     dao.updateTxn(asSelf(it, out = true, other = t))
                     val updated = asSelf(t, out = false, other = it); dao.updateTxn(updated); return updated
                 }
@@ -245,6 +258,18 @@ class Repository(private val dao: AppDao, private val settings: Settings) {
     suspend fun deleteCategory(name: String) = dao.deleteCategory(name)
 
     suspend fun updateAccount(a: AccountEntity) = dao.updateAccount(a)
+
+    /** You typed the real balance: it becomes the starting point, and later transactions are added to it. */
+    suspend fun setBalance(a: AccountEntity, paise: Long, startFresh: Boolean) {
+        val now = System.currentTimeMillis()
+        dao.updateAccount(
+            a.copy(balancePaise = paise, balanceAt = now, trackFrom = if (startFresh) now else a.trackFrom),
+        )
+    }
+
+    /** The balance was [paise] at moment [at] (e.g. the 1st of the month); later transactions are added to it. */
+    suspend fun setBalanceAt(a: AccountEntity, paise: Long, at: Long) =
+        dao.updateAccount(a.copy(balancePaise = paise, balanceAt = at))
 
     /** [from] is really the same account as [into]: move everything over and send its future messages there. */
     suspend fun mergeAccount(from: AccountEntity, into: AccountEntity) {

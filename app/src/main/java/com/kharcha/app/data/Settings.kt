@@ -27,6 +27,16 @@ class Settings(context: Context) {
         get() = prefs.getLong("last_backup", 0)
         set(v) = prefs.edit().putLong("last_backup", v).apply()
 
+    /** Month ("2026-12") whose starting balances were last confirmed. */
+    var balancesConfirmedFor: String
+        get() = prefs.getString("balances_month", "") ?: ""
+        set(v) = prefs.edit().putString("balances_month", v).apply()
+
+    /** Ask for starting balances on the first open of each month. */
+    var monthStartPrompt: Boolean
+        get() = prefs.getBoolean("month_prompt", true)
+        set(v) = prefs.edit().putBoolean("month_prompt", v).apply()
+
     var notifyReview: Boolean
         get() = prefs.getBoolean("notify_review", true)
         set(v) = prefs.edit().putBoolean("notify_review", v).apply()

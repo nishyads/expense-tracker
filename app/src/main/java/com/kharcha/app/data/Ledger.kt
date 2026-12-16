@@ -24,8 +24,15 @@ data class Snapshot(
 ) {
     private val visibleIds = accounts.filter { !it.hidden }.map { it.id }.toSet()
 
+    private val trackFrom = accounts.associate { it.id to it.trackFrom }
+
+    /** False for transactions before an account's "start fresh" date. */
+    fun inTrackedPeriod(t: TxnEntity) = t.time >= (trackFrom[t.accountId] ?: 0L)
+
     /** Tracked transactions in visible accounts (or manual ones with no account), newest first. */
-    val visible: List<TxnEntity> = txns.filter { !it.excluded && (it.accountId == null || it.accountId in visibleIds) }
+    val visible: List<TxnEntity> = txns.filter {
+        !it.excluded && (it.accountId == null || it.accountId in visibleIds) && inTrackedPeriod(it)
+    }
 
     /** Transactions marked "don't track" (deleted ones excluded). */
     val notTracked: List<TxnEntity> = txns.filter { it.excluded && it.accountId != -1L }
@@ -77,7 +84,31 @@ data class PersonBalance(
     val owedPaise get() = chargedPaise - paidBackPaise
 }
 
+data class BankBalance(val paise: Long, val asOf: Long, val workedOut: Boolean)
+
 object Ledger {
+
+    /** The balance at a given moment, worked out from the anchor (last bank figure or one you set). */
+    fun bankBalanceAt(s: Snapshot, a: AccountEntity, at: Long): Long? {
+        val anchor = a.balancePaise ?: return null
+        fun effect(t: TxnEntity) = if (Kinds.isOut(t.kind)) -t.amountPaise else t.amountPaise
+        val mine = s.txns.filter { it.accountId == a.id }
+        return if (a.balanceAt <= at) anchor + mine.filter { it.time > a.balanceAt && it.time <= at }.sumOf { effect(it) }
+        else anchor - mine.filter { it.time > at && it.time <= a.balanceAt }.sumOf { effect(it) }
+    }
+
+    /**
+     * A bank account's balance: the last balance the bank sent (or you set), then every
+     * transaction after it. Card bill payments and transfers move the balance even though
+     * they aren't spending; "don't track" ones still count, because the money really moved.
+     */
+    fun bankBalance(s: Snapshot, a: AccountEntity): BankBalance? {
+        val anchor = a.balancePaise ?: return null
+        val after = s.txns.filter { it.accountId == a.id && it.time > a.balanceAt }
+        if (after.isEmpty()) return BankBalance(anchor, a.balanceAt, false)
+        val net = after.sumOf { if (Kinds.isOut(it.kind)) -it.amountPaise else it.amountPaise }
+        return BankBalance(anchor + net, maxOf(a.balanceAt, after.maxOf { it.time }), true)
+    }
 
     /** Signed spending effect of a transaction: spends add, refunds subtract, the rest is ignored. */
     fun spendEffect(t: TxnEntity): Long = when {
@@ -169,7 +200,7 @@ object Ledger {
     /** Money in and out of bank accounts in a month (card bill payments and own transfers left out of "out"). */
     fun bankFlow(s: Snapshot, month: YearMonth): MonthFlow {
         val bankIds = s.banks.map { it.id }.toSet()
-        val inMonth = s.txns.filter { (it.accountId in bankIds) && YearMonth.from(it.time.toLocalDate()) == month && !it.excluded }
+        val inMonth = s.visible.filter { (it.accountId in bankIds) && YearMonth.from(it.time.toLocalDate()) == month }
         return MonthFlow(
             inPaise = inMonth.filter { it.kind == Kinds.INCOME || it.kind == Kinds.REFUND }.sumOf { it.amountPaise },
             outPaise = inMonth.filter { it.kind == Kinds.SPEND }.sumOf { it.amountPaise },

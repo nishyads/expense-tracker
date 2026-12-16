@@ -85,4 +85,26 @@ class LedgerTest {
         assertEquals(5000_00L, f.inPaise)
         assertEquals(200_00L, f.outPaise)
     }
+
+    @Test fun balanceMovesWithCardBillAndTransfers() {
+        val t0 = at(LocalDate.of(2026, 12, 10))
+        val acc = sbi.copy(balancePaise = 50_000_00, balanceAt = t0)
+        val txns = listOf(
+            spend(1, 48_000_00, LocalDate.of(2026, 12, 12), acc = 2, kind = Kinds.TRANSFER),        // card bill: not spending, but moves money
+            spend(2, 500_00, LocalDate.of(2026, 12, 13), acc = 2, kind = Kinds.SPEND, excluded = true), // not tracked, still moved
+            spend(3, 1_000_00, LocalDate.of(2026, 12, 14), acc = 2, kind = Kinds.SELF_IN),
+            spend(4, 9_999_00, LocalDate.of(2026, 12, 9), acc = 2, kind = Kinds.SPEND),            // before the anchor: already in it
+        )
+        val s = Snapshot(listOf(card, acc), txns, emptyList(), emptyList(), emptyList())
+        val b = Ledger.bankBalance(s, acc)!!
+        assertEquals(2_500_00L, b.paise)
+        assertTrue(b.workedOut)
+        // Balance on the 1st, worked backwards from the anchor: 50,000 + 9,999 spent on the 9th.
+        val first = at(LocalDate.of(2026, 12, 1))
+        assertEquals(59_999_00L, Ledger.bankBalanceAt(s, acc, first))
+        // Start fresh: earlier transactions drop out of every list.
+        val fresh = acc.copy(trackFrom = at(LocalDate.of(2026, 12, 13)))
+        val s2 = Snapshot(listOf(card, fresh), txns, emptyList(), emptyList(), emptyList())
+        assertEquals(listOf(3L), s2.visible.map { it.id })
+    }
 }

@@ -83,6 +83,7 @@ fun MoreScreen(onAccounts: () -> Unit, onCategories: () -> Unit, onMyEmis: () ->
     var rereading by remember { mutableStateOf(false) }
     var confirmRestore by remember { mutableStateOf<String?>(null) }
     var notify by remember { mutableStateOf(app.settings.notifyReview) }
+    var monthPrompt by remember { mutableStateOf(app.settings.monthStartPrompt) }
     var lastBackup by remember { mutableStateOf(app.settings.lastBackup) }
     val hasSms = SmsReader.hasPermission(context)
 
@@ -121,6 +122,7 @@ fun MoreScreen(onAccounts: () -> Unit, onCategories: () -> Unit, onMyEmis: () ->
                 }
             }
             ToggleRow("Notify me when a spend needs a tag", notify) { notify = it; app.settings.notifyReview = it }
+            ToggleRow("Ask for starting balances on the 1st", monthPrompt) { monthPrompt = it; app.settings.monthStartPrompt = it }
 
             SectionTitle("Look")
             FlowRow(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -266,10 +268,18 @@ fun AccountsScreen(onBack: () -> Unit) {
     }
     editing?.let { a ->
         val others = snapshot?.accounts.orEmpty().filter { it.id != a.id && it.mergedIntoId == null }
-        AccountDialog(a, others, onDismiss = { editing = null }) { saved, mergeInto ->
+        val current = snapshot?.let { com.kharcha.app.data.Ledger.bankBalance(it, a)?.paise }
+        AccountDialog(a, others, current, onDismiss = { editing = null }) { saved, mergeInto, newBalance, startFresh ->
             editing = null
             app.appScope.launch {
-                if (mergeInto != null) app.repository.mergeAccount(a, mergeInto) else app.repository.updateAccount(saved)
+                if (mergeInto != null) app.repository.mergeAccount(a, mergeInto)
+                else {
+                    app.repository.updateAccount(saved)
+                    if (newBalance != null || startFresh) {
+                        val acc = saved
+                        app.repository.setBalance(acc, newBalance ?: current ?: 0L, startFresh)
+                    }
+                }
             }
         }
     }
@@ -279,10 +289,14 @@ fun AccountsScreen(onBack: () -> Unit) {
 private fun AccountDialog(
     a: AccountEntity,
     others: List<AccountEntity>,
+    currentBalance: Long?,
     onDismiss: () -> Unit,
-    onSave: (AccountEntity, AccountEntity?) -> Unit,
+    onSave: (AccountEntity, AccountEntity?, Long?, Boolean) -> Unit,
 ) {
     var mergeInto by remember { mutableStateOf<AccountEntity?>(null) }
+    val initialBalance = currentBalance?.let { if (it % 100 == 0L) (it / 100).toString() else "%.2f".format(it / 100.0) } ?: ""
+    var balanceText by remember { mutableStateOf(initialBalance) }
+    var startFresh by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf(a.name) }
     var type by remember { mutableStateOf(a.type) }
     var statementDay by remember { mutableStateOf(a.statementDay.toString()) }
@@ -314,6 +328,23 @@ private fun AccountDialog(
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                if (type == AccountTypes.BANK) {
+                    OutlinedTextField(
+                        value = balanceText, onValueChange = { balanceText = it },
+                        label = { Text("Current balance (₹)") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Start fresh from today")
+                            Text(
+                                "Hides this account's earlier transactions. Uses the balance above.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = startFresh, onCheckedChange = { startFresh = it })
+                    }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Hide this account", modifier = Modifier.weight(1f))
                     Switch(checked = hidden, onCheckedChange = { hidden = it })
@@ -338,7 +369,8 @@ private fun AccountDialog(
         },
         confirmButton = {
             TextButton(onClick = {
-                if (mergeInto != null) { onSave(a, mergeInto); return@TextButton }
+                if (mergeInto != null) { onSave(a, mergeInto, null, false); return@TextButton }
+                val typed = if (balanceText.trim() != initialBalance) com.kharcha.app.domain.parseRupees(balanceText) else null
                 onSave(
                     a.copy(
                         name = name.trim().ifBlank { a.name },
@@ -348,6 +380,8 @@ private fun AccountDialog(
                         hidden = hidden,
                     ),
                     null,
+                    typed,
+                    startFresh && type == AccountTypes.BANK,
                 )
             }) { Text(if (mergeInto != null) "Merge" else "Save") }
         },

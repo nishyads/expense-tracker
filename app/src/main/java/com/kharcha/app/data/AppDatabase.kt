@@ -12,7 +12,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AccountEntity::class, TxnEntity::class, PersonEntity::class, CategoryEntity::class,
         RuleEntity::class, EmiEntity::class, SettlementEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -21,8 +21,15 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "kharcha.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
+
+        /** v3: bank accounts can start fresh from a date. */
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE accounts ADD COLUMN trackFrom INTEGER NOT NULL DEFAULT 0")
+            }
+        }
 
         /** v2: accounts can be merged into another one; merchants can be ignored. */
         private val MIGRATION_1_2 = object : Migration(1, 2) {
