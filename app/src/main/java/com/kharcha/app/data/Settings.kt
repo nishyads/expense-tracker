@@ -37,6 +37,13 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("month_prompt", true)
         set(v) = prefs.edit().putBoolean("month_prompt", v).apply()
 
+    /** Card-only mode: bank messages are skipped and bank accounts hidden. */
+    var cardOnly: Boolean
+        get() = prefs.getBoolean("card_only", false)
+        set(v) { prefs.edit().putBoolean("card_only", v).apply(); cardOnlyFlow.value = v }
+
+    val cardOnlyFlow = kotlinx.coroutines.flow.MutableStateFlow(prefs.getBoolean("card_only", false))
+
     var notifyReview: Boolean
         get() = prefs.getBoolean("notify_review", true)
         set(v) = prefs.edit().putBoolean("notify_review", v).apply()

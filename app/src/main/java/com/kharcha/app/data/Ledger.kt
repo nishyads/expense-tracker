@@ -21,6 +21,8 @@ data class Snapshot(
     val people: List<PersonEntity>,
     val emis: List<EmiEntity>,
     val settlements: List<SettlementEntity>,
+    /** Card-only mode: bank accounts are treated as hidden everywhere. */
+    val cardOnly: Boolean = false,
 ) {
     private val visibleIds = accounts.filter { !it.hidden }.map { it.id }.toSet()
 

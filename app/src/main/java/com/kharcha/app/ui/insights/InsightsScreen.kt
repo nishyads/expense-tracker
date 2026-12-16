@@ -83,8 +83,9 @@ fun InsightsScreen(onBack: () -> Unit) {
         val s = snapshot ?: return@Scaffold
         val today = LocalDate.now()
         val month = YearMonth.from(today).plusMonths(offset.toLong())
-        val byCat = Ledger.byCategory(s, month.atDay(1), month.atEndOfMonth(), mineOnly, source)
-        val tracked = s.visible.filter { Ledger.inSource(s, it, source) }
+        val src = if (s.cardOnly) Ledger.Source.ALL else source
+        val byCat = Ledger.byCategory(s, month.atDay(1), month.atEndOfMonth(), mineOnly, src)
+        val tracked = s.visible.filter { Ledger.inSource(s, it, src) }
         val total = byCat.sumOf { it.second }
         val maxCat = byCat.maxOfOrNull { it.second } ?: 1L
 
@@ -114,7 +115,7 @@ fun InsightsScreen(onBack: () -> Unit) {
                     IconButton(onClick = { offset++ }, enabled = offset < 0) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Later") }
                 }
             }
-            item {
+            if (!s.cardOnly) item {
                 Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Ledger.Source.entries.forEach { src ->
                         FilterChip(selected = source == src, onClick = { sourceName = src.name }, label = { Text(src.label) })

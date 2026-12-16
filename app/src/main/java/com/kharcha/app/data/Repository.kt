@@ -16,6 +16,10 @@ class Repository(private val dao: AppDao, private val settings: Settings) {
     val snapshot: Flow<Snapshot> = combine(
         dao.accounts(), dao.txns(), dao.people(), dao.emis(), dao.settlements(),
     ) { a, t, p, e, s -> Snapshot(a, t, p, e, s) }
+        .combine(settings.cardOnlyFlow) { s, cardOnly ->
+            if (!cardOnly) s
+            else s.copy(accounts = s.accounts.map { if (it.isCard) it else it.copy(hidden = true) }, cardOnly = true)
+        }
 
     val categories: Flow<List<CategoryEntity>> = dao.categories()
     val people: Flow<List<PersonEntity>> = dao.people()
@@ -38,6 +42,8 @@ class Repository(private val dao: AppDao, private val settings: Settings) {
         val key = smsKey(sender, body)
         if (dao.hasSms(key) > 0) return null
         val p = SmsParser.parse(sender, body) ?: return null
+        // Card-only mode: bank messages aren't read at all (nothing is stored, so they can be read later if it's turned off).
+        if (settings.cardOnly && p.accountType != AccountType.CARD) return null
         val account = accountFor(p)
         if (account.mergedIntoId == DELETED_ACCOUNT) return null
 

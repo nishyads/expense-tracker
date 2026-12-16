@@ -84,6 +84,7 @@ fun MoreScreen(onAccounts: () -> Unit, onCategories: () -> Unit, onMyEmis: () ->
     var confirmRestore by remember { mutableStateOf<String?>(null) }
     var notify by remember { mutableStateOf(app.settings.notifyReview) }
     var monthPrompt by remember { mutableStateOf(app.settings.monthStartPrompt) }
+    var cardOnly by remember { mutableStateOf(app.settings.cardOnly) }
     var lastBackup by remember { mutableStateOf(app.settings.lastBackup) }
     val hasSms = SmsReader.hasPermission(context)
 
@@ -104,6 +105,14 @@ fun MoreScreen(onAccounts: () -> Unit, onCategories: () -> Unit, onMyEmis: () ->
             NavRow("Your own EMIs", "EMIs on your card for your own purchases", onMyEmis)
             NavRow("Not tracked", "Transactions and merchants you chose to hide", onNotTracked)
 
+            SectionTitle("Mode")
+            ToggleRow(
+                "Card-only mode",
+                cardOnly,
+                "Only your credit card. Bank messages (UPI, transfers, balances) are skipped and bank accounts hidden. " +
+                    "Turn it off and use \"Read older messages again\" to bring them back.",
+            ) { cardOnly = it; app.settings.cardOnly = it }
+
             SectionTitle("Messages")
             if (!hasSms) {
                 Column(Modifier.padding(horizontal = 16.dp)) { RestrictedSettingsHelp() }
@@ -122,7 +131,7 @@ fun MoreScreen(onAccounts: () -> Unit, onCategories: () -> Unit, onMyEmis: () ->
                 }
             }
             ToggleRow("Notify me when a spend needs a tag", notify) { notify = it; app.settings.notifyReview = it }
-            ToggleRow("Ask for starting balances on the 1st", monthPrompt) { monthPrompt = it; app.settings.monthStartPrompt = it }
+            if (!cardOnly) ToggleRow("Ask for starting balances on the 1st", monthPrompt) { monthPrompt = it; app.settings.monthStartPrompt = it }
 
             SectionTitle("Look")
             FlowRow(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -213,9 +222,15 @@ private fun NavRow(title: String, body: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ToggleRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+private fun ToggleRow(title: String, checked: Boolean, body: String? = null, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            body?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
         Switch(checked = checked, onCheckedChange = onChange)
     }
 }

@@ -217,6 +217,14 @@ class Walkthrough {
         }
         step("dark mode") { tab("More"); click("Dark"); tab("Home"); shot("home-dark"); tab("Spends"); shot("spends-dark") }
 
+        step("card only mode") {
+            tab("More"); click("Card-only mode"); shot("more-card-only")
+            tab("Home"); shot("home-card-only"); swipeUp(); shot("home-card-only-middle"); swipeDown()
+            tab("Spends"); shot("spends-card-only")
+            runBlocking { app.repository.ingest("VM-SBIUPI", "Dear UPI user A/C X4321 debited by 99.0 on date today trf to TEST CARDONLY Refno 1. -SBI", System.currentTimeMillis()) }
+            tab("More"); click("Card-only mode"); tab("Spends"); shot("spends-card-only-off")
+        }
+
         File(dir, "steps.txt").writeText(log.toString())
     }
 
