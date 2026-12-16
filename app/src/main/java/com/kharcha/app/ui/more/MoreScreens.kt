@@ -1,0 +1,365 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+
+package com.kharcha.app.ui.more
+
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kharcha.app.data.AccountEntity
+import com.kharcha.app.data.AccountTypes
+import com.kharcha.app.data.Backup
+import com.kharcha.app.data.isCard
+import com.kharcha.app.data.toLocalDate
+import com.kharcha.app.domain.Categories
+import com.kharcha.app.sms.SmsReader
+import com.kharcha.app.ui.common.SectionTitle
+import com.kharcha.app.ui.common.TextInputDialog
+import com.kharcha.app.ui.common.app
+import com.kharcha.app.ui.common.shortDate
+import com.kharcha.app.ui.theme.ThemeMode
+import com.kharcha.app.ui.theme.ThemeSettings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.time.LocalDate
+
+@Composable
+fun MoreScreen(onAccounts: () -> Unit, onCategories: () -> Unit, onMyEmis: () -> Unit) {
+    val app = app()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var message by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var rereading by remember { mutableStateOf(false) }
+    var confirmRestore by remember { mutableStateOf<String?>(null) }
+    var notify by remember { mutableStateOf(app.settings.notifyReview) }
+    var lastBackup by remember { mutableStateOf(app.settings.lastBackup) }
+    val hasSms = SmsReader.hasPermission(context)
+
+    val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val text = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } }.getOrNull()
+            }
+            if (text == null) message = "Couldn't open that file." else confirmRestore = text
+        }
+    }
+
+    Scaffold(topBar = { TopAppBar(title = { Text("More") }) }) { inner ->
+        Column(Modifier.fillMaxSize().padding(top = inner.calculateTopPadding()).verticalScroll(rememberScrollState())) {
+            SectionTitle("Setup")
+            NavRow("Accounts and cards", "Names, bill dates, hide an account", onAccounts)
+            NavRow("Categories", "Add or remove categories", onCategories)
+            NavRow("Your own EMIs", "EMIs on your card for your own purchases", onMyEmis)
+
+            SectionTitle("Messages")
+            if (!hasSms) {
+                Column(Modifier.padding(horizontal = 16.dp)) { RestrictedSettingsHelp() }
+            }
+            NavRow(
+                if (rereading) "Reading…" else "Read older messages again",
+                "Goes back 12 months and adds anything missing. Nothing is duplicated.",
+            ) {
+                if (rereading) return@NavRow
+                rereading = true
+                scope.launch {
+                    val since = System.currentTimeMillis() - 365L * 24 * 3600 * 1000
+                    val n = SmsReader.scan(context, app.repository, app.settings, sinceMillis = since)
+                    rereading = false
+                    message = if (n == 0) "Nothing new found." else "Added $n transactions."
+                }
+            }
+            ToggleRow("Notify me when a spend needs a tag", notify) { notify = it; app.settings.notifyReview = it }
+
+            SectionTitle("Look")
+            FlowRow(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ThemeMode.entries.forEach { m ->
+                    FilterChip(selected = ThemeSettings.mode == m, onClick = { ThemeSettings.set(context, m) }, label = { Text(m.label) })
+                }
+            }
+
+            SectionTitle("Backup")
+            Text(
+                "Everything lives only on this phone. Save a backup file (to Drive, WhatsApp to yourself, etc.) so you can restore it on a new phone." +
+                    if (lastBackup > 0) " Last backup: ${shortDate(lastBackup.toLocalDate())}." else "",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+            )
+            NavRow(if (busy) "Preparing…" else "Save a backup", "Creates one file and opens the share menu") {
+                if (busy) return@NavRow
+                busy = true
+                scope.launch {
+                    val file = withContext(Dispatchers.IO) {
+                        val dir = File(context.cacheDir, "share").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+                        File(dir, "Kharcha-backup-${LocalDate.now()}.json").apply { writeText(Backup.toJson(app.repository.dump())) }
+                    }
+                    busy = false
+                    app.settings.lastBackup = System.currentTimeMillis()
+                    lastBackup = app.settings.lastBackup
+                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+                    val share = Intent(Intent.ACTION_SEND).apply {
+                        type = "application/json"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(Intent.createChooser(share, "Save backup"))
+                }
+            }
+            NavRow("Restore from a backup", "Replaces what's on this phone with the file's contents") {
+                openBackup.launch(arrayOf("application/json", "text/plain", "application/octet-stream", "*/*"))
+            }
+
+            SectionTitle("About")
+            Text(
+                "Kharcha reads bank SMS from SBI, Kotak, ICICI (and HDFC/Axis) only, works offline, and keeps all data on this phone. " +
+                    "Card bill payments and money sent to pay the card are never counted as spending.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp).padding(bottom = 24.dp),
+            )
+        }
+    }
+
+    message?.let {
+        AlertDialog(onDismissRequest = { message = null }, text = { Text(it) }, confirmButton = { TextButton(onClick = { message = null }) { Text("OK") } })
+    }
+    confirmRestore?.let { text ->
+        AlertDialog(
+            onDismissRequest = { confirmRestore = null },
+            title = { Text("Restore this backup?") },
+            text = { Text("Everything currently in the app will be replaced by the backup's contents.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmRestore = null
+                    scope.launch {
+                        val ok = withContext(Dispatchers.IO) {
+                            runCatching { app.repository.restore(Backup.fromJson(text)) }.isSuccess
+                        }
+                        message = if (ok) "Restored." else "That file couldn't be read as a Kharcha backup."
+                    }
+                }) { Text("Restore") }
+            },
+            dismissButton = { TextButton(onClick = { confirmRestore = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun NavRow(title: String, body: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun ToggleRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+// ---- Accounts ----------------------------------------------------------------------
+
+@Composable
+fun AccountsScreen(onBack: () -> Unit) {
+    val app = app()
+    val snapshot by remember { app.repository.snapshot }.collectAsStateWithLifecycle(initialValue = null)
+    var editing by remember { mutableStateOf<AccountEntity?>(null) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Accounts and cards") },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            )
+        },
+    ) { inner ->
+        val s = snapshot ?: return@Scaffold
+        LazyColumn(Modifier.fillMaxSize().padding(top = inner.calculateTopPadding()), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item {
+                Text(
+                    "Accounts are added by themselves when a bank message mentions them. Hide any that aren't yours to track (for example Dad's account).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(20.dp),
+                )
+            }
+            items(s.accounts, key = { it.id }) { a ->
+                val count = s.txns.count { it.accountId == a.id }
+                Row(
+                    Modifier.fillMaxWidth().clickable { editing = a }.padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(a.name + if (a.hidden) " (hidden)" else "", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            (if (a.isCard) "Credit card · statement on day ${a.statementDay}, due day ${a.dueDay}" else "Bank account") +
+                                " · $count transactions",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+                }
+                HorizontalDivider(Modifier.padding(horizontal = 20.dp))
+            }
+        }
+    }
+    editing?.let { a ->
+        AccountDialog(a, onDismiss = { editing = null }) { saved ->
+            editing = null
+            app.appScope.launch { app.repository.updateAccount(saved) }
+        }
+    }
+}
+
+@Composable
+private fun AccountDialog(a: AccountEntity, onDismiss: () -> Unit, onSave: (AccountEntity) -> Unit) {
+    var name by remember { mutableStateOf(a.name) }
+    var type by remember { mutableStateOf(a.type) }
+    var statementDay by remember { mutableStateOf(a.statementDay.toString()) }
+    var dueDay by remember { mutableStateOf(a.dueDay.toString()) }
+    var hidden by remember { mutableStateOf(a.hidden) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit account") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = type == AccountTypes.BANK, onClick = { type = AccountTypes.BANK }, label = { Text("Bank account") })
+                    FilterChip(selected = type == AccountTypes.CARD, onClick = { type = AccountTypes.CARD }, label = { Text("Credit card") })
+                }
+                if (type == AccountTypes.CARD) {
+                    OutlinedTextField(
+                        value = statementDay, onValueChange = { statementDay = it.filter { c -> c.isDigit() }.take(2) },
+                        label = { Text("Statement day of month") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    )
+                    OutlinedTextField(
+                        value = dueDay, onValueChange = { dueDay = it.filter { c -> c.isDigit() }.take(2) },
+                        label = { Text("Bill due day of month") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    )
+                    Text(
+                        "The statement SMS updates the due date by itself once it arrives.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Hide this account", modifier = Modifier.weight(1f))
+                    Switch(checked = hidden, onCheckedChange = { hidden = it })
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onSave(
+                    a.copy(
+                        name = name.trim().ifBlank { a.name },
+                        type = type,
+                        statementDay = statementDay.toIntOrNull()?.coerceIn(1, 31) ?: a.statementDay,
+                        dueDay = dueDay.toIntOrNull()?.coerceIn(1, 31) ?: a.dueDay,
+                        hidden = hidden,
+                    ),
+                )
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+// ---- Categories --------------------------------------------------------------------
+
+@Composable
+fun CategoriesScreen(onBack: () -> Unit) {
+    val app = app()
+    val cats by remember { app.repository.categories }.collectAsStateWithLifecycle(initialValue = emptyList())
+    var adding by remember { mutableStateOf(false) }
+    var emoji by remember { mutableStateOf("") }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Categories") },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            )
+        },
+        floatingActionButton = { FloatingActionButton(onClick = { adding = true }) { Icon(Icons.Default.Add, "Add category") } },
+    ) { inner ->
+        LazyColumn(Modifier.fillMaxSize().padding(top = inner.calculateTopPadding()), contentPadding = PaddingValues(bottom = 88.dp)) {
+            items(cats.filter { it.name !in Categories.system }, key = { it.name }) { c ->
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${c.emoji}  ${c.name}", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    if (c.name != Categories.OTHER) {
+                        IconButton(onClick = { app.appScope.launch { app.repository.deleteCategory(c.name) } }) { Icon(Icons.Default.Delete, "Remove") }
+                    }
+                }
+            }
+        }
+    }
+    if (adding) {
+        TextInputDialog(title = "New category", label = "Name", onDismiss = { adding = false }) {
+            adding = false
+            if (it.isNotBlank()) app.appScope.launch { app.repository.addCategory(it, emoji) }
+        }
+    }
+}

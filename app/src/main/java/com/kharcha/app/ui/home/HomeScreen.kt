@@ -1,0 +1,336 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package com.kharcha.app.ui.home
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kharcha.app.data.CardCycle
+import com.kharcha.app.data.Ledger
+import com.kharcha.app.data.Snapshot
+import com.kharcha.app.data.toLocalDate
+import com.kharcha.app.domain.rupees
+import com.kharcha.app.domain.rupeesShort
+import com.kharcha.app.sms.SmsReader
+import com.kharcha.app.ui.common.EmptyState
+import com.kharcha.app.ui.common.SectionTitle
+import com.kharcha.app.ui.common.SplitBar
+import com.kharcha.app.ui.common.TxnRow
+import com.kharcha.app.ui.common.app
+import com.kharcha.app.ui.common.daysText
+import com.kharcha.app.ui.common.shortDate
+import com.kharcha.app.ui.more.openAppSettings
+import com.kharcha.app.ui.theme.MoneyColors
+import com.kharcha.app.ui.theme.moneyInColor
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.YearMonth
+
+@Composable
+fun HomeScreen(
+    onOpenTxn: (Long) -> Unit,
+    onOpenCardSpends: (Long) -> Unit,
+    onOpenAccount: (Long) -> Unit,
+    onReview: () -> Unit,
+    onPeople: () -> Unit,
+    onPerson: (Long) -> Unit,
+    onInsights: () -> Unit,
+    onAccounts: () -> Unit,
+) {
+    val app = app()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snapshot by remember { app.repository.snapshot }.collectAsStateWithLifecycle(initialValue = null)
+    val cats by remember { app.repository.categories }.collectAsStateWithLifecycle(initialValue = emptyList())
+    var refreshing by remember { mutableStateOf(false) }
+    val hasPermission = SmsReader.hasPermission(context)
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Kharcha", fontWeight = FontWeight.SemiBold) },
+                actions = {
+                    if (refreshing) CircularProgressIndicator(Modifier.size(20.dp).padding(end = 4.dp), strokeWidth = 2.dp)
+                    else IconButton(onClick = {
+                        refreshing = true
+                        scope.launch { SmsReader.scan(context, app.repository, app.settings); refreshing = false }
+                    }) { Icon(Icons.Default.Refresh, contentDescription = "Check for new messages") }
+                },
+            )
+        },
+    ) { inner ->
+        val s = snapshot ?: return@Scaffold
+        val today = LocalDate.now()
+        if (s.txns.isEmpty() && s.accounts.isEmpty()) {
+            EmptyState(
+                title = if (hasPermission) "Nothing yet" else "SMS access is off",
+                body = if (hasPermission) "No bank messages found so far. As soon as SBI, Kotak or ICICI send one, it'll show up here."
+                else "Kharcha needs SMS access to read your bank messages.",
+                modifier = Modifier.padding(inner),
+            ) { if (!hasPermission) OutlinedButton(onClick = { openAppSettings(context) }) { Text("Open app settings") } }
+            return@Scaffold
+        }
+
+        val cycles = s.cards.map { Ledger.cardCycle(s, it, today) }
+        val review = s.review
+        val balances = Ledger.balances(s, today).filter { it.owedPaise > 0 }
+        val flow = Ledger.bankFlow(s, YearMonth.from(today))
+        val upcoming = Ledger.recurring(s, today).filter { !it.nextExpected.isBefore(today) && it.nextExpected.isBefore(today.plusDays(10)) }
+
+        LazyColumn(Modifier.fillMaxSize().padding(top = inner.calculateTopPadding()), contentPadding = PaddingValues(bottom = 24.dp)) {
+            if (!hasPermission) item {
+                NoticeCard("SMS access is off, so new spends won't be picked up.", "Fix") { openAppSettings(context) }
+            }
+
+            // 1. The credit card, front and centre.
+            cycles.forEach { c -> item(key = "card${c.card.id}") { CardHero(c, today, onClick = { onOpenCardSpends(c.card.id) }) } }
+
+            if (review.isNotEmpty()) item {
+                NoticeCard(
+                    "${review.size} spend${if (review.size == 1) "" else "s"} need${if (review.size == 1) "s" else ""} a tag",
+                    "Tag now",
+                    onReview,
+                )
+            }
+
+            cycles.firstOrNull()?.let { c ->
+                if (c.txns.isNotEmpty()) {
+                    item { SectionTitle("On the card this cycle") { TextButton(onClick = { onOpenCardSpends(c.card.id) }) { Text("See all ${c.txns.size}") } } }
+                    items(c.txns.take(5), key = { "t${it.id}" }) { t -> TxnRow(t, s, cats, onClick = { onOpenTxn(t.id) }, showDate = true) }
+                }
+            }
+
+            // 2. Balances.
+            if (s.banks.isNotEmpty()) {
+                item { SectionTitle("Bank balances") { TextButton(onClick = onAccounts) { Text("Accounts") } } }
+                item { Balances(s, onOpenAccount) }
+            }
+
+            // 3. Everything else.
+            if (balances.isNotEmpty()) {
+                item { SectionTitle("Owed to you") { TextButton(onClick = onPeople) { Text("People") } } }
+                items(balances.take(5), key = { "p${it.person.id}" }) { b ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onPerson(b.person.id) }.padding(horizontal = 20.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(b.person.name, style = MaterialTheme.typography.bodyLarge)
+                            if (b.activeEmis > 0) Text(
+                                "${b.activeEmis} EMI${if (b.activeEmis == 1) "" else "s"} running",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Text(rupees(b.owedPaise), fontWeight = FontWeight.SemiBold, color = MoneyColors.others)
+                    }
+                }
+            }
+
+            if (upcoming.isNotEmpty()) {
+                item { SectionTitle("Coming up") }
+                items(upcoming) { r ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(r.merchant, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "Usually around ${shortDate(r.nextExpected)} · ${s.account(r.accountId)?.name ?: ""}",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Text("~" + rupees(r.typicalPaise))
+                    }
+                }
+            }
+
+            if (s.banks.isNotEmpty()) {
+                item { SectionTitle("This month in your bank accounts") }
+                item {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        MiniStat("Money in", "+" + rupeesShort(flow.inPaise), moneyInColor(), Modifier.weight(1f))
+                        MiniStat("Spent", rupeesShort(flow.outPaise), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+                    }
+                }
+            }
+
+            item {
+                OutlinedButton(onClick = onInsights, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 20.dp)) {
+                    Text("Spending breakdown and charts")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CardHero(c: CardCycle, today: LocalDate, onClick: () -> Unit) {
+    val left = c.cycle.daysLeft(today)
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+    ) {
+        Column(Modifier.padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(c.card.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+            }
+            Text(
+                "${shortDate(c.cycle.start)} – ${shortDate(c.cycle.end)} · statement ${if (left == 0) "today" else "in $left day${if (left == 1) "" else "s"}"}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
+            )
+            Spacer(Modifier.height(16.dp))
+            Text("Your spend this cycle", style = MaterialTheme.typography.labelLarge)
+            Text(rupeesShort(c.myTotalPaise), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
+            if (c.emiMinePaise > 0) Text(
+                "incl. ${rupeesShort(c.emiMinePaise)} of your EMIs",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Spacer(Modifier.height(12.dp))
+            SplitBar(c.myTotalPaise, c.othersTotalPaise)
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth()) {
+                Column(Modifier.weight(1f)) {
+                    Text("On others", style = MaterialTheme.typography.labelMedium)
+                    Text(rupeesShort(c.othersTotalPaise), style = MaterialTheme.typography.titleMedium, color = MoneyColors.others, fontWeight = FontWeight.SemiBold)
+                }
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                    Text("Bill so far", style = MaterialTheme.typography.labelMedium)
+                    Text(rupeesShort(c.totalPaise), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            c.lastBill?.let { b ->
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.15f))
+                Spacer(Modifier.height(12.dp))
+                val dueIn = java.time.temporal.ChronoUnit.DAYS.between(today, b.dueDate).toInt()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(if (b.fromStatement) "Last statement" else "Last cycle (worked out)", style = MaterialTheme.typography.labelMedium)
+                        Text(
+                            rupees(b.amountPaise) + (b.minDuePaise?.let { " · min ${rupeesShort(it)}" } ?: ""),
+                            style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    when {
+                        b.isPaid -> Text("Paid ✓", color = moneyInColor(), fontWeight = FontWeight.SemiBold)
+                        else -> Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                if (b.paidPaise > 0) "${rupeesShort(b.leftPaise)} left" else "Due ${shortDate(b.dueDate)}",
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (dueIn <= 3) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                            Text(daysText(dueIn), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+            c.card.limitPaise?.let { lim ->
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Available limit ${rupeesShort(lim)} (as of ${shortDate(c.card.limitAt.toLocalDate())})",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Balances(s: Snapshot, onOpenAccount: (Long) -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        s.banks.forEach { a ->
+            Row(
+                Modifier.fillMaxWidth().clickable { onOpenAccount(a.id) }.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(a.name, style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        if (a.balancePaise != null) "as of ${shortDate(a.balanceAt.toLocalDate())}" else "balance not in messages yet",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(a.balancePaise?.let { rupees(it) } ?: "—", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        val known = s.banks.mapNotNull { it.balancePaise }
+        if (s.banks.size > 1 && known.isNotEmpty()) {
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text("Total", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(rupees(known.sum()), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniStat(label: String, value: String, color: androidx.compose.ui.graphics.Color, modifier: Modifier) {
+    Card(modifier, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+        Column(Modifier.padding(14.dp)) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = color)
+        }
+    }
+}
+
+@Composable
+private fun NoticeCard(text: String, action: String, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
+            Spacer(Modifier.width(12.dp))
+            Text(text, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            Text(action, color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
