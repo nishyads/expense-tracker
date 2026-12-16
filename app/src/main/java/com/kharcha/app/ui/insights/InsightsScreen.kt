@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -47,6 +48,8 @@ import com.kharcha.app.data.toLocalDate
 import com.kharcha.app.domain.rupees
 import com.kharcha.app.domain.rupeesShort
 import com.kharcha.app.ui.common.Bar
+import com.kharcha.app.ui.common.CategoryColors
+import com.kharcha.app.ui.common.growing
 import com.kharcha.app.ui.common.SectionTitle
 import com.kharcha.app.ui.common.app
 import com.kharcha.app.ui.common.emojiFor
@@ -133,6 +136,7 @@ fun InsightsScreen(onBack: () -> Unit) {
                 )
             }
 
+            if (byCat.isNotEmpty()) item { Donut(byCat, total) }
             item { SectionTitle("By category") }
             if (byCat.isEmpty()) item {
                 Text("No spends this month.", Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -149,7 +153,7 @@ fun InsightsScreen(onBack: () -> Unit) {
                         )
                     }
                     Spacer(Modifier.height(4.dp))
-                    Bar(amount.toFloat() / maxCat, MaterialTheme.colorScheme.primary)
+                    Bar(amount.toFloat() / maxCat, CategoryColors.of(cat))
                 }
             }
 
@@ -174,7 +178,7 @@ fun InsightsScreen(onBack: () -> Unit) {
                         Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
                             Text(rupeesShortK(mine + others), style = MaterialTheme.typography.labelSmall, maxLines = 1)
                             Spacer(Modifier.height(4.dp))
-                            val h = 130f * (mine + others).coerceAtLeast(0) / maxMonth
+                            val h = 130f * (mine + others).coerceAtLeast(0) / maxMonth * growing(1f, 900)
                             val hOthers = if (mine + others > 0) h * others.coerceAtLeast(0) / (mine + others) else 0f
                             Box(
                                 Modifier.fillMaxWidth().height((h - hOthers).coerceAtLeast(2f).dp)
@@ -223,5 +227,36 @@ private fun rupeesShortK(paise: Long): String {
         r >= 100_000 -> "₹%.1fL".format(r / 100_000.0)
         r >= 1_000 -> "₹%.1fk".format(r / 1_000.0)
         else -> rupeesShort(paise)
+    }
+}
+
+
+/** Top categories as a ring, the month's total in the middle. */
+@Composable
+private fun Donut(byCat: List<Pair<String, Long>>, total: Long) {
+    val top = byCat.take(5)
+    val rest = byCat.drop(5).sumOf { it.second }
+    val slices = top.map { (c, v) -> CategoryColors.of(c) to v } + (if (rest > 0) listOf(androidx.compose.ui.graphics.Color(0xFFB0B4BA) to rest) else emptyList())
+    val sweep = growing(1f, 900)
+    val track = MaterialTheme.colorScheme.surfaceVariant
+    Box(Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.Canvas(Modifier.size(170.dp)) {
+            val stroke = 26.dp.toPx()
+            val inset = stroke / 2
+            val arcSize = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke)
+            val topLeft = androidx.compose.ui.geometry.Offset(inset, inset)
+            drawArc(track, 0f, 360f, false, topLeft, arcSize, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+            var start = -90f
+            val sum = slices.sumOf { it.second }.coerceAtLeast(1).toFloat()
+            slices.forEach { (color, v) ->
+                val angle = 360f * v / sum * sweep
+                if (angle > 1.5f) drawArc(color, start + 0.75f, angle - 1.5f, false, topLeft, arcSize, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+                start += angle
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("spent", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(rupeesShortK(total), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        }
     }
 }

@@ -47,6 +47,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.kharcha.app.ui.common.AnimatedRupees
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -222,81 +228,86 @@ fun HomeScreen(
     }
 }
 
+private val cardGradient = Brush.linearGradient(listOf(Color(0xFF2B3A80), Color(0xFF34509E), Color(0xFF1F7A8C)))
+private val onCard = Color.White
+private val onCardMuted = Color.White.copy(alpha = 0.72f)
+private val othersOnCard = Color(0xFFFFC46B)
+private val goodOnCard = Color(0xFF9BE7C0)
+private val warnOnCard = Color(0xFFFFB4A6)
+
+/** The credit card, drawn like a card: this cycle (≈60%) | last bill (≈40%), daily spends, limit used. */
 @Composable
 private fun CardHero(c: CardCycle, limit: com.kharcha.app.data.CardLimit?, today: LocalDate, onClick: () -> Unit) {
     val left = c.cycle.daysLeft(today)
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Card(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(22.dp)).background(cardGradient).clickable(onClick = onClick),
     ) {
         Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(c.card.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = muted)
+                Text(c.card.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = onCard, modifier = Modifier.weight(1f))
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = onCardMuted)
             }
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                // ~60%: the cycle you're in now.
                 Column(Modifier.weight(0.6f).padding(end = 14.dp)) {
-                    Text("THIS CYCLE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                    Text("${shortDate(c.cycle.start)} – ${shortDate(c.cycle.end)}", style = MaterialTheme.typography.bodySmall, color = muted)
+                    Text("THIS CYCLE", style = MaterialTheme.typography.labelSmall, color = onCardMuted, fontWeight = FontWeight.SemiBold)
+                    Text("${shortDate(c.cycle.start)} – ${shortDate(c.cycle.end)}", style = MaterialTheme.typography.bodySmall, color = onCardMuted)
                     Spacer(Modifier.height(8.dp))
-                    Text(rupeesShort(c.myTotalPaise), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-                    Text("your spend", style = MaterialTheme.typography.bodySmall, color = muted)
+                    AnimatedRupees(c.myTotalPaise, MaterialTheme.typography.headlineMedium, onCard)
+                    Text("your spend", style = MaterialTheme.typography.bodySmall, color = onCardMuted)
                     Spacer(Modifier.height(8.dp))
                     if (c.othersTotalPaise > 0) Text(
                         "+ ${rupeesShort(c.othersTotalPaise)} on others",
-                        style = MaterialTheme.typography.bodySmall, color = MoneyColors.others, fontWeight = FontWeight.Medium,
+                        style = MaterialTheme.typography.bodySmall, color = othersOnCard, fontWeight = FontWeight.Medium,
                     )
-                    Text("Bill so far ${rupeesShort(c.totalPaise)}", style = MaterialTheme.typography.bodySmall, color = muted)
+                    Text("Bill so far ${rupeesShort(c.totalPaise)}", style = MaterialTheme.typography.bodySmall, color = onCardMuted)
                     Text(
                         "Closes " + (if (left == 0) "today" else "in $left day${if (left == 1) "" else "s"}"),
-                        style = MaterialTheme.typography.bodySmall, color = muted,
+                        style = MaterialTheme.typography.bodySmall, color = onCardMuted,
                     )
                 }
-                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                // ~40%: the bill already generated.
+                Box(Modifier.width(1.dp).fillMaxHeight().background(Color.White.copy(alpha = 0.22f)))
                 Column(Modifier.weight(0.4f).padding(start = 14.dp)) {
-                    Text("LAST BILL", style = MaterialTheme.typography.labelSmall, color = muted, fontWeight = FontWeight.SemiBold)
+                    Text("LAST BILL", style = MaterialTheme.typography.labelSmall, color = onCardMuted, fontWeight = FontWeight.SemiBold)
                     val b = c.lastBill
                     if (b == null) {
                         Spacer(Modifier.height(8.dp))
-                        Text("Shows after your first statement", style = MaterialTheme.typography.bodySmall, color = muted)
+                        Text("Shows after your first statement", style = MaterialTheme.typography.bodySmall, color = onCardMuted)
                     } else {
                         val dueIn = java.time.temporal.ChronoUnit.DAYS.between(today, b.dueDate).toInt()
-                        Text("due ${shortDate(b.dueDate)}", style = MaterialTheme.typography.bodySmall, color = muted)
+                        Text("due ${shortDate(b.dueDate)}", style = MaterialTheme.typography.bodySmall, color = onCardMuted)
                         Spacer(Modifier.height(8.dp))
-                        Text(rupeesShort(b.amountPaise), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                        if (!b.fromStatement) Text("worked out", style = MaterialTheme.typography.bodySmall, color = muted)
+                        Text(rupeesShort(b.amountPaise), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = onCard)
+                        if (!b.fromStatement) Text("worked out", style = MaterialTheme.typography.bodySmall, color = onCardMuted)
                         Spacer(Modifier.height(8.dp))
-                        when {
-                            b.isPaid -> Text("Paid ✓", style = MaterialTheme.typography.bodyMedium, color = moneyInColor(), fontWeight = FontWeight.SemiBold)
-                            else -> {
-                                Text(
-                                    if (b.paidPaise > 0) "${rupeesShort(b.leftPaise)} left" else "Unpaid",
-                                    style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
-                                    color = if (dueIn <= 3) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                                )
-                                Text(daysText(dueIn), style = MaterialTheme.typography.bodySmall, color = muted)
-                                b.minDuePaise?.let { Text("min ${rupeesShort(it)}", style = MaterialTheme.typography.bodySmall, color = muted) }
-                            }
+                        if (b.isPaid) {
+                            Text("Paid ✓", style = MaterialTheme.typography.bodyMedium, color = goodOnCard, fontWeight = FontWeight.SemiBold)
+                        } else {
+                            Text(
+                                if (b.paidPaise > 0) "${rupeesShort(b.leftPaise)} left" else "Unpaid",
+                                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+                                color = if (dueIn <= 3) warnOnCard else onCard,
+                            )
+                            Text(daysText(dueIn), style = MaterialTheme.typography.bodySmall, color = onCardMuted)
+                            b.minDuePaise?.let { Text("min ${rupeesShort(it)}", style = MaterialTheme.typography.bodySmall, color = onCardMuted) }
                         }
                     }
                 }
             }
+
+            // Spend per day across the cycle: today is bright, days to come are faint.
+            Spacer(Modifier.height(14.dp))
+            DailyStrip(c, today)
+
             limit?.let { l ->
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
                 l.usedFraction?.let { f ->
-                    Box(
-                        Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50))
-                            .background(MaterialTheme.colorScheme.surfaceVariant),
-                    ) {
+                    val g = com.kharcha.app.ui.common.growing(f)
+                    Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.22f))) {
                         Box(
-                            Modifier.fillMaxWidth(f.coerceAtLeast(0.01f)).fillMaxHeight()
-                                .background(if (f > 0.8f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary),
+                            Modifier.fillMaxWidth(g.coerceAtLeast(0.01f)).fillMaxHeight()
+                                .background(if (f > 0.8f) warnOnCard else onCard),
                         )
                     }
                     Spacer(Modifier.height(6.dp))
@@ -304,16 +315,16 @@ private fun CardHero(c: CardCycle, limit: com.kharcha.app.data.CardLimit?, today
                 Row(Modifier.fillMaxWidth()) {
                     Text(
                         if (l.usedPaise != null) "${rupeesShort(l.usedPaise!!)} used" else "Available limit",
-                        style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall, color = onCardMuted, modifier = Modifier.weight(1f),
                     )
                     Text(
                         "${rupeesShort(l.availablePaise)} available" + (l.limitPaise?.let { " of ${rupeesShort(it)}" } ?: ""),
-                        style = MaterialTheme.typography.bodySmall, color = muted,
+                        style = MaterialTheme.typography.bodySmall, color = onCardMuted,
                     )
                 }
                 if (l.limitPaise == null) Text(
                     "Add your total limit in Accounts to see how much is used.",
-                    style = MaterialTheme.typography.bodySmall, color = muted,
+                    style = MaterialTheme.typography.bodySmall, color = onCardMuted,
                 )
             }
         }
@@ -321,32 +332,71 @@ private fun CardHero(c: CardCycle, limit: com.kharcha.app.data.CardLimit?, today
 }
 
 @Composable
+private fun DailyStrip(c: CardCycle, today: LocalDate) {
+    val days = generateSequence(c.cycle.start) { it.plusDays(1) }.takeWhile { !it.isAfter(c.cycle.end) }.toList()
+    val perDay = c.txns.groupBy { it.time.toLocalDate() }.mapValues { (_, l) -> l.sumOf { Ledger.spendEffect(it) }.coerceAtLeast(0) }
+    val max = (perDay.values.maxOrNull() ?: 0L).coerceAtLeast(1)
+    val grow = com.kharcha.app.ui.common.growing(1f, 900)
+    Row(Modifier.fillMaxWidth().height(34.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.Bottom) {
+        days.forEach { d ->
+            val v = perDay[d] ?: 0L
+            val frac = if (d.isAfter(today)) 0.06f else (0.06f + 0.94f * v.toFloat() / max) * grow
+            val color = when {
+                d == today -> Color.White
+                d.isAfter(today) -> Color.White.copy(alpha = 0.14f)
+                else -> Color.White.copy(alpha = 0.55f)
+            }
+            Box(Modifier.weight(1f).fillMaxHeight(frac.coerceIn(0.04f, 1f)).clip(RoundedCornerShape(2.dp)).background(color))
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        Text(shortDate(c.cycle.start), style = MaterialTheme.typography.labelSmall, color = onCardMuted, modifier = Modifier.weight(1f))
+        Text(shortDate(c.cycle.end), style = MaterialTheme.typography.labelSmall, color = onCardMuted)
+    }
+}
+
+/** Bank balances as tiles side by side, with the total underneath. */
+@Composable
 private fun Balances(s: Snapshot, onOpenAccount: (Long) -> Unit) {
+    val all = s.banks.map { it to Ledger.bankBalance(s, it) }
+    val scroll = all.size > 2
     Column(Modifier.fillMaxWidth()) {
-        val all = s.banks.map { it to Ledger.bankBalance(s, it) }
-        all.forEach { (a, b) ->
-            Row(
-                Modifier.fillMaxWidth().clickable { onOpenAccount(a.id) }.padding(horizontal = 20.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+    Row(
+        Modifier.fillMaxWidth().then(if (scroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        all.forEachIndexed { i, (a, b) ->
+            val tint = listOf(Color(0xFF4F7BE8), Color(0xFF2FB5A0), Color(0xFFE0679C), Color(0xFFDDAA22))[i % 4]
+            Column(
+                (if (scroll) Modifier.width(170.dp) else Modifier.weight(1f))
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .clickable { onOpenAccount(a.id) }
+                    .padding(14.dp),
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text(a.name, style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        if (b != null) "as of ${shortDate(b.asOf.toLocalDate())}" else "tap Accounts to set the balance",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(tint))
+                    Spacer(Modifier.width(6.dp))
+                    Text(a.name, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
-                Text(b?.let { rupees(it.paise) } ?: "—", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(6.dp))
+                if (b != null) AnimatedRupees(b.paise, MaterialTheme.typography.titleLarge)
+                else Text("—", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    if (b != null) "as of ${shortDate(b.asOf.toLocalDate())}" else "set it in Accounts",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
-        val known = all.mapNotNull { it.second?.paise }
-        if (s.banks.size > 1 && known.isNotEmpty()) {
-            HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.outlineVariant)
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
-                Text("Total", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                Text(rupees(known.sum()), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-            }
+    }
+    val known = all.mapNotNull { it.second?.paise }
+    if (all.size > 1 && known.isNotEmpty()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
+            Text("Total in bank", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            Text(rupees(known.sum()), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
         }
+    }
     }
 }
 

@@ -141,13 +141,56 @@ fun EmptyState(title: String, body: String, modifier: Modifier = Modifier, actio
     }
 }
 
-/** Small round badge with the category's emoji. */
+/** Each category's colour, used on badges and charts. New categories get one from the palette. */
+object CategoryColors {
+    private val fixed = mapOf(
+        "Food" to Color(0xFFF2994A), "Groceries" to Color(0xFF4CB782), "Shopping" to Color(0xFFE0679C),
+        "Travel" to Color(0xFF4F9DE8), "Fuel" to Color(0xFFE5574F), "Bills" to Color(0xFFDDAA22),
+        "Subscriptions" to Color(0xFF9B6BE0), "Entertainment" to Color(0xFFD45FBF), "Health" to Color(0xFF2FB5A0),
+        "Education" to Color(0xFF5C7CE0), "Cash" to Color(0xFF7FA650), "Transfers" to Color(0xFF8D99AE),
+        "EMI" to Color(0xFFB07D4F), "Other" to Color(0xFF9AA0A6), "Money in" to Color(0xFF2E9E6A),
+        "Card payment" to Color(0xFF8D99AE), "Refund" to Color(0xFF2E9E6A),
+    )
+    private val palette = listOf(
+        Color(0xFF26A69A), Color(0xFFAB47BC), Color(0xFFFF7043), Color(0xFF42A5F5),
+        Color(0xFF9CCC65), Color(0xFFEC407A), Color(0xFF7E57C2), Color(0xFFFFA726),
+    )
+    fun of(category: String): Color = fixed[category] ?: palette[kotlin.math.abs(category.hashCode()) % palette.size]
+}
+
+/** Small round badge with the category's emoji on a soft tint of its colour. */
 @Composable
-fun CategoryBadge(emoji: String, modifier: Modifier = Modifier) {
+fun CategoryBadge(emoji: String, color: Color = MaterialTheme.colorScheme.surfaceContainer, modifier: Modifier = Modifier) {
     Box(
-        modifier.size(36.dp).background(MaterialTheme.colorScheme.surfaceContainer, CircleShape),
+        modifier.size(38.dp).background(color.copy(alpha = 0.18f), CircleShape),
         contentAlignment = Alignment.Center,
     ) { Text(emoji, style = MaterialTheme.typography.bodyLarge) }
+}
+
+/** A rupee amount that counts up from zero when it first appears. */
+@Composable
+fun AnimatedRupees(paise: Long, style: androidx.compose.ui.text.TextStyle, color: Color = Color.Unspecified, fontWeight: FontWeight? = FontWeight.SemiBold) {
+    var started by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { started = true }
+    val v by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (started) paise.toFloat() else 0f,
+        animationSpec = androidx.compose.animation.core.tween(800, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+        label = "rupees",
+    )
+    Text(com.kharcha.app.domain.rupeesShort(v.toLong()), style = style, color = color, fontWeight = fontWeight)
+}
+
+/** A fraction that grows from zero when it first appears (for bars). */
+@Composable
+fun growing(target: Float, durationMs: Int = 700): Float {
+    var started by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { started = true }
+    val v by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (started) target else 0f,
+        animationSpec = androidx.compose.animation.core.tween(durationMs, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+        label = "grow",
+    )
+    return v
 }
 
 /** "ICICI Card ••1234" → "ICICI ••1234" for tight rows; custom names stay as they are. */
@@ -182,7 +225,7 @@ fun TxnRow(t: TxnEntity, s: Snapshot, cats: List<CategoryEntity>, onClick: () ->
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CategoryBadge(emojiFor(t.category, cats))
+        CategoryBadge(emojiFor(t.category, cats), CategoryColors.of(t.category))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -329,7 +372,8 @@ fun Bar(fraction: Float, color: Color, modifier: Modifier = Modifier) {
         modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(50))
             .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
-        Box(Modifier.fillMaxWidth(fraction.coerceIn(0.01f, 1f)).fillMaxHeight().background(color))
+        val f = growing(fraction.coerceIn(0.01f, 1f))
+        Box(Modifier.fillMaxWidth(f.coerceAtLeast(0.001f)).fillMaxHeight().background(color))
     }
 }
 
