@@ -86,7 +86,31 @@ data class PersonBalance(
 
 data class BankBalance(val paise: Long, val asOf: Long, val workedOut: Boolean)
 
+data class CardLimit(val availablePaise: Long, val limitPaise: Long?, val asOf: Long) {
+    val usedPaise get() = limitPaise?.let { (it - availablePaise).coerceAtLeast(0) }
+    val usedFraction get() = limitPaise?.takeIf { it > 0 }?.let { (usedPaise!!.toFloat() / it).coerceIn(0f, 1f) }
+}
+
 object Ledger {
+
+    /**
+     * Available limit right now: the last figure the bank sent, minus card spends since then,
+     * plus payments and refunds since then.
+     */
+    fun cardLimit(s: Snapshot, card: AccountEntity): CardLimit? {
+        val base = card.limitPaise ?: card.creditLimitPaise ?: return null
+        val since = if (card.limitPaise != null) card.limitAt else 0L
+        val after = s.txns.filter { it.accountId == card.id && it.time > since }
+        val net = after.sumOf {
+            when (it.kind) {
+                Kinds.SPEND -> -it.amountPaise
+                Kinds.REFUND, Kinds.CARD_PAYMENT -> it.amountPaise
+                else -> 0
+            }
+        }
+        val avail = (base + net).let { a -> card.creditLimitPaise?.let { minOf(a, it) } ?: a }
+        return CardLimit(avail, card.creditLimitPaise, maxOf(since, after.maxOfOrNull { it.time } ?: since))
+    }
 
     /** The balance at a given moment, worked out from the anchor (last bank figure or one you set). */
     fun bankBalanceAt(s: Snapshot, a: AccountEntity, at: Long): Long? {

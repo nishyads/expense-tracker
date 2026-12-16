@@ -107,4 +107,17 @@ class LedgerTest {
         val s2 = Snapshot(listOf(card, fresh), txns, emptyList(), emptyList(), emptyList())
         assertEquals(listOf(3L), s2.visible.map { it.id })
     }
+
+    @Test fun availableLimitKeepsUp() {
+        val t0 = at(LocalDate.of(2026, 12, 10))
+        val c = card.copy(limitPaise = 1_23_456_00, limitAt = t0, creditLimitPaise = 2_00_000_00)
+        val txns = listOf(
+            spend(1, 1_000_00, LocalDate.of(2026, 12, 12)),
+            spend(2, 5_000_00, LocalDate.of(2026, 12, 13), kind = Kinds.CARD_PAYMENT),
+            spend(3, 499_00, LocalDate.of(2026, 12, 9)),                       // already in the bank's figure
+        )
+        val l = Ledger.cardLimit(Snapshot(listOf(c), txns, emptyList(), emptyList(), emptyList()), c)!!
+        assertEquals(1_27_456_00L, l.availablePaise)
+        assertEquals(72_544_00L, l.usedPaise)
+    }
 }

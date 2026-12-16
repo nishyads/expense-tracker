@@ -62,6 +62,12 @@ abstract class AppDao {
     @Query("UPDATE txns SET accountId = :to WHERE accountId = :from")
     abstract suspend fun moveTxns(from: Long, to: Long)
 
+    @Query("DELETE FROM txns WHERE accountId = :accountId")
+    abstract suspend fun deleteTxnsOf(accountId: Long)
+
+    @Query("UPDATE txns SET needsReview = 0 WHERE needsReview = 1")
+    abstract suspend fun clearAllReview()
+
     @Query("UPDATE emis SET accountId = :to WHERE accountId = :from")
     abstract suspend fun moveEmis(from: Long, to: Long)
 

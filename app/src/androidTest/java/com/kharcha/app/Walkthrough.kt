@@ -186,6 +186,13 @@ class Walkthrough {
         step("more") { tab("More"); shot("more"); swipeUp(); shot("more-bottom"); swipeDown() }
         step("not tracked") { click("Not tracked"); shot("not-tracked"); back() }
         step("accounts") { click("Accounts and cards"); shot("accounts"); click("ICICI Card ••1234"); shot("account-dialog"); click("Cancel") }
+        step("card limit") {
+            click("ICICI Card ••1234")
+            val f = compose.onAllNodes(hasSetTextAction())
+            f.onLast().performTextInput("200000")
+            shot("card-limit-dialog")
+            click("Save")
+        }
         step("account balance") {
             click("SBI ••4321"); shot("account-balance-dialog"); click("Cancel")
         }
@@ -201,10 +208,14 @@ class Walkthrough {
             app.settings.balancesConfirmedFor = ""
             tab("Spends"); tab("Home")
             shot("month-start-popup")
+            val fields = compose.onAllNodes(hasSetTextAction())
+            fields[0].performTextClearance()
+            fields[0].performTextInput("8000")
             click("Keep")
             shot("home-after-month-start")
+            swipeUp(); shot("home-balances-after-month-start"); swipeDown()
         }
-        step("dark mode") { click("Dark"); tab("Home"); shot("home-dark"); tab("Spends"); shot("spends-dark") }
+        step("dark mode") { tab("More"); click("Dark"); tab("Home"); shot("home-dark"); tab("Spends"); shot("spends-dark") }
 
         File(dir, "steps.txt").writeText(log.toString())
     }

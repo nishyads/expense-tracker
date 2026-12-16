@@ -12,7 +12,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AccountEntity::class, TxnEntity::class, PersonEntity::class, CategoryEntity::class,
         RuleEntity::class, EmiEntity::class, SettlementEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -21,8 +21,15 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "kharcha.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
+
+        /** v4: card's total credit limit. */
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE accounts ADD COLUMN creditLimitPaise INTEGER")
+            }
+        }
 
         /** v3: bank accounts can start fresh from a date. */
         private val MIGRATION_2_3 = object : Migration(2, 3) {

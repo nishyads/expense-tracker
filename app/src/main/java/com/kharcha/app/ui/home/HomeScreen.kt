@@ -2,6 +2,9 @@
 
 package com.kharcha.app.ui.home
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -44,6 +47,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -123,8 +127,7 @@ fun HomeScreen(
                 onSave = { changes ->
                     monthPrompt = false
                     app.settings.balancesConfirmedFor = monthKey
-                    val at = monthStartMillis(today)
-                    scope.launch { changes.forEach { (a, paise) -> app.repository.setBalanceAt(a, paise, at) } }
+                    if (changes.isNotEmpty()) scope.launch { app.repository.setStartingBalances(changes) }
                 },
             )
         }
@@ -141,7 +144,7 @@ fun HomeScreen(
             }
 
             // 1. The credit card, front and centre.
-            cycles.forEach { c -> item(key = "card${c.card.id}") { CardHero(c, today, onClick = { onOpenCardSpends(c.card.id) }) } }
+            cycles.forEach { c -> item(key = "card${c.card.id}") { CardHero(c, Ledger.cardLimit(s, c.card), today, onClick = { onOpenCardSpends(c.card.id) }) } }
 
             if (review.isNotEmpty()) item {
                 NoticeCard(
@@ -220,7 +223,7 @@ fun HomeScreen(
 }
 
 @Composable
-private fun CardHero(c: CardCycle, today: LocalDate, onClick: () -> Unit) {
+private fun CardHero(c: CardCycle, limit: com.kharcha.app.data.CardLimit?, today: LocalDate, onClick: () -> Unit) {
     val left = c.cycle.daysLeft(today)
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Card(
@@ -284,12 +287,32 @@ private fun CardHero(c: CardCycle, today: LocalDate, onClick: () -> Unit) {
                     }
                 }
             }
-            Spacer(Modifier.height(14.dp))
-            SplitBar(c.myTotalPaise, c.othersTotalPaise)
-            c.card.limitPaise?.let { lim ->
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Available limit ${rupeesShort(lim)} · as of ${shortDate(c.card.limitAt.toLocalDate())}",
+            limit?.let { l ->
+                Spacer(Modifier.height(14.dp))
+                l.usedFraction?.let { f ->
+                    Box(
+                        Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50))
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                    ) {
+                        Box(
+                            Modifier.fillMaxWidth(f.coerceAtLeast(0.01f)).fillMaxHeight()
+                                .background(if (f > 0.8f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary),
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
+                Row(Modifier.fillMaxWidth()) {
+                    Text(
+                        if (l.usedPaise != null) "${rupeesShort(l.usedPaise!!)} used" else "Available limit",
+                        style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        "${rupeesShort(l.availablePaise)} available" + (l.limitPaise?.let { " of ${rupeesShort(it)}" } ?: ""),
+                        style = MaterialTheme.typography.bodySmall, color = muted,
+                    )
+                }
+                if (l.limitPaise == null) Text(
+                    "Add your total limit in Accounts to see how much is used.",
                     style = MaterialTheme.typography.bodySmall, color = muted,
                 )
             }
@@ -353,9 +376,6 @@ private fun NoticeCard(text: String, action: String, onClick: () -> Unit) {
 }
 
 
-private fun monthStartMillis(today: LocalDate): Long =
-    YearMonth.from(today).atDay(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-
 /**
  * First open of the month: each bank account's balance on the 1st, rolled over from last month.
  * Keep them as they are, or type the real figure where it's different.
@@ -367,8 +387,7 @@ private fun MonthStartDialog(
     onSave: (List<Pair<com.kharcha.app.data.AccountEntity, Long>>) -> Unit,
 ) {
     val today = LocalDate.now()
-    val at = monthStartMillis(today)
-    val rolled = remember { s.banks.associate { it.id to Ledger.bankBalanceAt(s, it, at) } }
+    val rolled = remember { s.banks.associate { it.id to Ledger.bankBalance(s, it)?.paise } }
     val texts = remember {
         androidx.compose.runtime.mutableStateMapOf<Long, String>().apply {
             s.banks.forEach { a -> put(a.id, rolled[a.id]?.let { plain(it) } ?: "") }
@@ -376,18 +395,19 @@ private fun MonthStartDialog(
     }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onLater,
-        title = { Text("Starting balances for ${java.time.format.DateTimeFormatter.ofPattern("MMMM", java.util.Locale.ENGLISH).format(today)}") },
+        title = { Text("Balances for ${java.time.format.DateTimeFormatter.ofPattern("MMMM", java.util.Locale.ENGLISH).format(today)}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    "Rolled over from last month. Change any that don't match your bank, then tap Keep.",
+                    "Carried over from last month. If one doesn't match your bank right now, type the real balance: " +
+                        "it becomes the new starting point and the \"Needs a tag\" list is cleared.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 s.banks.forEach { a ->
                     androidx.compose.material3.OutlinedTextField(
                         value = texts[a.id] ?: "",
                         onValueChange = { v -> texts[a.id] = v },
-                        label = { Text("${a.name} on the 1st (₹)") },
+                        label = { Text("${a.name} balance now (₹)") },
                         singleLine = true,
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth(),

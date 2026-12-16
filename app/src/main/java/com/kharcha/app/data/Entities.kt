@@ -58,7 +58,12 @@ data class AccountEntity(
     /** Transactions before this time (millis) are hidden: "start fresh" for a messy bank history. 0 = show all. */
     @ColumnInfo(defaultValue = "0")
     val trackFrom: Long = 0,
+    /** Card only: total credit limit, typed in once (banks only send the available limit). */
+    val creditLimitPaise: Long? = null,
 )
+
+/** mergedIntoId value for an account the person deleted: its messages are ignored from then on. */
+const val DELETED_ACCOUNT = -1L
 
 val AccountEntity.isCard: Boolean get() = type == AccountTypes.CARD
 

@@ -240,7 +240,7 @@ fun AccountsScreen(onBack: () -> Unit) {
         LazyColumn(Modifier.fillMaxSize().padding(top = inner.calculateTopPadding()), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
                 Text(
-                    "Accounts are added by themselves when a bank message mentions them. Hide any that aren't yours to track (for example Dad's account).",
+                    "Accounts are added by themselves when a bank message mentions them. Delete any that aren't yours, or merge one into the right account.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(20.dp),
@@ -253,7 +253,7 @@ fun AccountsScreen(onBack: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(a.name + if (a.hidden) " (hidden)" else "", style = MaterialTheme.typography.bodyLarge)
+                        Text(a.name, style = MaterialTheme.typography.bodyLarge)
                         Text(
                             (if (a.isCard) "Credit card · statement on day ${a.statementDay}, due day ${a.dueDay}" else "Bank account") +
                                 " · $count transactions",
@@ -269,7 +269,11 @@ fun AccountsScreen(onBack: () -> Unit) {
     editing?.let { a ->
         val others = snapshot?.accounts.orEmpty().filter { it.id != a.id && it.mergedIntoId == null }
         val current = snapshot?.let { com.kharcha.app.data.Ledger.bankBalance(it, a)?.paise }
-        AccountDialog(a, others, current, onDismiss = { editing = null }) { saved, mergeInto, newBalance, startFresh ->
+        AccountDialog(
+            a, others, current,
+            onDismiss = { editing = null },
+            onDelete = { editing = null; app.appScope.launch { app.repository.deleteAccount(a) } },
+        ) { saved, mergeInto, newBalance, startFresh ->
             editing = null
             app.appScope.launch {
                 if (mergeInto != null) app.repository.mergeAccount(a, mergeInto)
@@ -291,8 +295,11 @@ private fun AccountDialog(
     others: List<AccountEntity>,
     currentBalance: Long?,
     onDismiss: () -> Unit,
+    onDelete: () -> Unit,
     onSave: (AccountEntity, AccountEntity?, Long?, Boolean) -> Unit,
 ) {
+    var confirmDelete by remember { mutableStateOf(false) }
+    var limitText by remember { mutableStateOf(a.creditLimitPaise?.let { (it / 100).toString() } ?: "") }
     var mergeInto by remember { mutableStateOf<AccountEntity?>(null) }
     val initialBalance = currentBalance?.let { if (it % 100 == 0L) (it / 100).toString() else "%.2f".format(it / 100.0) } ?: ""
     var balanceText by remember { mutableStateOf(initialBalance) }
@@ -345,9 +352,15 @@ private fun AccountDialog(
                         Switch(checked = startFresh, onCheckedChange = { startFresh = it })
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Hide this account", modifier = Modifier.weight(1f))
-                    Switch(checked = hidden, onCheckedChange = { hidden = it })
+                if (type == AccountTypes.CARD) {
+                    OutlinedTextField(
+                        value = limitText, onValueChange = { limitText = it },
+                        label = { Text("Total credit limit (₹)") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    )
+                }
+                TextButton(onClick = { confirmDelete = true }) {
+                    Text("Delete this account", color = MaterialTheme.colorScheme.error)
                 }
                 if (others.isNotEmpty()) {
                     Text("Not a separate account?", style = MaterialTheme.typography.labelLarge)
@@ -378,6 +391,7 @@ private fun AccountDialog(
                         statementDay = statementDay.toIntOrNull()?.coerceIn(1, 31) ?: a.statementDay,
                         dueDay = dueDay.toIntOrNull()?.coerceIn(1, 31) ?: a.dueDay,
                         hidden = hidden,
+                        creditLimitPaise = if (type == AccountTypes.CARD) com.kharcha.app.domain.parseRupees(limitText) else a.creditLimitPaise,
                     ),
                     null,
                     typed,
@@ -387,6 +401,15 @@ private fun AccountDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete ${a.name}?") },
+            text = { Text("Its transactions are removed, and messages about this account number are ignored from now on.") },
+            confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete() }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+        )
+    }
 }
 
 // ---- Categories --------------------------------------------------------------------

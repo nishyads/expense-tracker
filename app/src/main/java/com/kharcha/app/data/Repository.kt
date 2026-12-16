@@ -39,6 +39,7 @@ class Repository(private val dao: AppDao, private val settings: Settings) {
         if (dao.hasSms(key) > 0) return null
         val p = SmsParser.parse(sender, body) ?: return null
         val account = accountFor(p)
+        if (account.mergedIntoId == DELETED_ACCOUNT) return null
 
         // Keep the latest balance / available limit / statement.
         var acc = account
@@ -97,7 +98,7 @@ class Repository(private val dao: AppDao, private val settings: Settings) {
             smsBody = body,
         )
         // The message names another of *your* accounts or your card: it's money moving between your own accounts.
-        val own = dao.accountsNow().filter { it.mergedIntoId == null && it.id != acc.id }
+        val own = dao.accountsNow().filter { it.mergedIntoId == null && !it.hidden && it.id != acc.id }
         val otherOwn = p.last4Candidates.drop(1).firstNotNullOfOrNull { c -> own.firstOrNull { it.last4 == c } }
         val tt = when {
             otherOwn == null || ignored -> t
@@ -181,7 +182,8 @@ class Repository(private val dao: AppDao, private val settings: Settings) {
             dao.accountsNow().filter { it.bank == p.bank.name && it.type == type && it.mergedIntoId == null }.singleOrNull()?.last4 ?: ""
         }
         dao.findAccount(p.bank.name, type, last4)?.let { found ->
-            // Messages for a merged account go to the one it was merged into.
+            // Messages for a merged account go to the one it was merged into; a deleted one keeps its marker.
+            if (found.mergedIntoId == DELETED_ACCOUNT) return found
             return found.mergedIntoId?.let { dao.account(it) } ?: found
         }
         val name = buildString {
@@ -267,9 +269,22 @@ class Repository(private val dao: AppDao, private val settings: Settings) {
         )
     }
 
-    /** The balance was [paise] at moment [at] (e.g. the 1st of the month); later transactions are added to it. */
-    suspend fun setBalanceAt(a: AccountEntity, paise: Long, at: Long) =
-        dao.updateAccount(a.copy(balancePaise = paise, balanceAt = at))
+    /**
+     * Starting balances you typed in: each is your balance right now, and only transactions after this
+     * moment are added to it. A fresh start, so the "Needs a tag" list is cleared too.
+     */
+    suspend fun setStartingBalances(changes: List<Pair<AccountEntity, Long>>) {
+        val now = System.currentTimeMillis()
+        changes.forEach { (a, paise) -> dao.updateAccount(a.copy(balancePaise = paise, balanceAt = now)) }
+        dao.clearAllReview()
+    }
+
+    /** Removes the account and its transactions; messages for it are ignored from now on. */
+    suspend fun deleteAccount(a: AccountEntity) {
+        dao.deleteTxnsOf(a.id)
+        dao.moveEmis(a.id, 0)
+        dao.updateAccount(a.copy(mergedIntoId = DELETED_ACCOUNT, hidden = true, balancePaise = null))
+    }
 
     /** [from] is really the same account as [into]: move everything over and send its future messages there. */
     suspend fun mergeAccount(from: AccountEntity, into: AccountEntity) {
