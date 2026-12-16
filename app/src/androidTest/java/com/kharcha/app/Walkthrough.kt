@@ -119,7 +119,7 @@ class Walkthrough {
         step("home") { shot("home-top") }
         step("home scroll") { swipeUp(); shot("home-middle"); swipeUp(); shot("home-bottom"); swipeDown(); swipeDown(); swipeDown() }
 
-        step("needs a tag") { click("Tag now"); shot("review") }
+        step("needs a tag") { compose.onAllNodesWithText("to tag", substring = true).onFirst().performClick(); settle(); shot("review") }
         step("tag to new person") {
             compose.onAllNodesWithText("+ Add").onFirst().performClick()
             shot("add-person-dialog")

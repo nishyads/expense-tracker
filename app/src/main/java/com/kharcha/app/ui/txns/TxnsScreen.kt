@@ -182,7 +182,7 @@ fun TxnsScreen(
                                 modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 2.dp),
                             )
                         }
-                        items(txns, key = { it.id }) { t -> TxnRow(t, s, cats, onClick = { onOpenTxn(t.id) }) }
+                        items(txns, key = { it.id }) { t -> TxnRow(t, s, cats, onClick = { onOpenTxn(t.id) }, showAccount = accountId == null) }
                     }
                 }
             }

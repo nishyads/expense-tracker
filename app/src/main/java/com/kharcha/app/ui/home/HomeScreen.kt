@@ -48,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.kharcha.app.ui.common.AnimatedRupees
+import com.kharcha.app.ui.common.Panel
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -152,67 +153,68 @@ fun HomeScreen(
             // 1. The credit card, front and centre.
             cycles.forEach { c -> item(key = "card${c.card.id}") { CardHero(c, Ledger.cardLimit(s, c.card), today, onClick = { onOpenCardSpends(c.card.id) }) } }
 
-            if (review.isNotEmpty()) item {
-                NoticeCard(
-                    "${review.size} spend${if (review.size == 1) "" else "s"} need${if (review.size == 1) "s" else ""} a tag",
-                    "Tag now",
-                    onReview,
-                )
-            }
+            // A quiet pill rather than a banner.
+            if (review.isNotEmpty()) item { TagPill(review.size, onReview) }
 
             cycles.firstOrNull()?.let { c ->
-                if (c.txns.isNotEmpty()) {
-                    item { SectionTitle("On the card this cycle") { TextButton(onClick = { onOpenCardSpends(c.card.id) }) { Text("See all ${c.txns.size}") } } }
-                    items(c.txns.take(5), key = { "t${it.id}" }) { t -> TxnRow(t, s, cats, onClick = { onOpenTxn(t.id) }, showDate = true) }
-                }
-            }
-
-            // 2. Balances.
-            if (s.banks.isNotEmpty()) {
-                item { SectionTitle("Bank balances") { TextButton(onClick = onAccounts) { Text("Accounts") } } }
-                item { Balances(s, onOpenAccount) }
-            }
-
-            // 3. Everything else.
-            if (balances.isNotEmpty()) {
-                item { SectionTitle("Owed to you") { TextButton(onClick = onPeople) { Text("People") } } }
-                items(balances.take(5), key = { "p${it.person.id}" }) { b ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { onPerson(b.person.id) }.padding(horizontal = 20.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(b.person.name, style = MaterialTheme.typography.bodyLarge)
-                            if (b.activeEmis > 0) Text(
-                                "${b.activeEmis} EMI${if (b.activeEmis == 1) "" else "s"} running",
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                if (c.txns.isNotEmpty()) item {
+                    Panel("On the card this cycle", action = {
+                        TextButton(onClick = { onOpenCardSpends(c.card.id) }) { Text("See all ${c.txns.size}") }
+                    }) {
+                        c.txns.take(5).forEach { t ->
+                            TxnRow(t, s, cats, onClick = { onOpenTxn(t.id) }, showDate = true, showAccount = false, horizontalPadding = 16.dp)
                         }
-                        Text(rupees(b.owedPaise), fontWeight = FontWeight.SemiBold, color = MoneyColors.others)
                     }
                 }
             }
 
-            if (upcoming.isNotEmpty()) {
-                item { SectionTitle("Coming up") }
-                items(upcoming) { r ->
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(r.merchant, style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                "Usually around ${shortDate(r.nextExpected)} · ${s.account(r.accountId)?.name ?: ""}",
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+            if (s.banks.isNotEmpty()) item {
+                Panel("Bank balances", action = { TextButton(onClick = onAccounts) { Text("Accounts") } }) {
+                    Spacer(Modifier.height(4.dp))
+                    Balances(s, onOpenAccount)
+                }
+            }
+
+            if (balances.isNotEmpty()) item {
+                Panel("Owed to you", action = { TextButton(onClick = onPeople) { Text("People") } }) {
+                    balances.take(5).forEach { b ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onPerson(b.person.id) }.padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(b.person.name, style = MaterialTheme.typography.bodyLarge)
+                                if (b.activeEmis > 0) Text(
+                                    "${b.activeEmis} EMI${if (b.activeEmis == 1) "" else "s"} running",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Text(rupees(b.owedPaise), fontWeight = FontWeight.SemiBold, color = MoneyColors.others)
                         }
-                        Text("~" + rupees(r.typicalPaise))
                     }
                 }
             }
 
-            if (s.banks.isNotEmpty()) {
-                item { SectionTitle("This month, bank accounts") }
-                item {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (upcoming.isNotEmpty()) item {
+                Panel("Coming up") {
+                    upcoming.forEach { r ->
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(r.merchant, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    "Usually around ${shortDate(r.nextExpected)} · ${s.account(r.accountId)?.name ?: ""}",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Text("~" + rupees(r.typicalPaise))
+                        }
+                    }
+                }
+            }
+
+            if (s.banks.isNotEmpty()) item {
+                Panel("This month, bank accounts") {
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         MiniStat("Money in", "+" + rupeesShort(flow.inPaise), moneyInColor(), Modifier.weight(1f))
                         MiniStat("Spent", rupeesShort(flow.outPaise), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
                     }
@@ -363,7 +365,7 @@ private fun Balances(s: Snapshot, onOpenAccount: (Long) -> Unit) {
     Column(Modifier.fillMaxWidth()) {
     Row(
         Modifier.fillMaxWidth().then(if (scroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         all.forEachIndexed { i, (a, b) ->
@@ -371,7 +373,7 @@ private fun Balances(s: Snapshot, onOpenAccount: (Long) -> Unit) {
             Column(
                 (if (scroll) Modifier.width(170.dp) else Modifier.weight(1f))
                     .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .background(MaterialTheme.colorScheme.surface)
                     .clickable { onOpenAccount(a.id) }
                     .padding(14.dp),
             ) {
@@ -392,7 +394,7 @@ private fun Balances(s: Snapshot, onOpenAccount: (Long) -> Unit) {
     }
     val known = all.mapNotNull { it.second?.paise }
     if (all.size > 1 && known.isNotEmpty()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
             Text("Total in bank", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             Text(rupees(known.sum()), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
         }
@@ -481,3 +483,22 @@ private fun MonthStartDialog(
 /** 12345.5 for editing (no ₹ or commas). */
 private fun plain(paise: Long): String =
     if (paise % 100 == 0L) (paise / 100).toString() else "%d.%02d".format(paise / 100, kotlin.math.abs(paise % 100))
+
+
+/** "● 4 to tag ›": small enough to ignore, easy to tap. */
+@Composable
+private fun TagPill(count: Int, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), horizontalArrangement = Arrangement.End) {
+        Row(
+            Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onClick)
+                .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f))
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.tertiary))
+            Spacer(Modifier.width(8.dp))
+            Text("$count to tag", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onTertiaryContainer)
+            Text("  ›", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onTertiaryContainer)
+        }
+    }
+}

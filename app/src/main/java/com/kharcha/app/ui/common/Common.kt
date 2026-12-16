@@ -219,10 +219,18 @@ fun emojiFor(category: String, cats: List<CategoryEntity>): String =
 
 /** One transaction line: badge, merchant, account and time, amount. */
 @Composable
-fun TxnRow(t: TxnEntity, s: Snapshot, cats: List<CategoryEntity>, onClick: () -> Unit, showDate: Boolean = false) {
+fun TxnRow(
+    t: TxnEntity,
+    s: Snapshot,
+    cats: List<CategoryEntity>,
+    onClick: () -> Unit,
+    showDate: Boolean = false,
+    showAccount: Boolean = true,
+    horizontalPadding: androidx.compose.ui.unit.Dp = 20.dp,
+) {
     val isIn = !Kinds.isOut(t.kind)
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 9.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = horizontalPadding, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CategoryBadge(emojiFor(t.category, cats), CategoryColors.of(t.category))
@@ -248,7 +256,7 @@ fun TxnRow(t: TxnEntity, s: Snapshot, cats: List<CategoryEntity>, onClick: () ->
                 else -> " · " + t.category
             }
             Text(
-                "$acc · $whenText$extra",
+                (if (showAccount) "$acc · " else "") + whenText + extra,
                 style = MaterialTheme.typography.bodySmall,
                 color = if (t.needsReview) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -349,6 +357,34 @@ fun TextInputDialog(
         confirmButton = { TextButton(onClick = { onConfirm(text.trim()) }) { Text(confirmText) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/** A soft rounded panel that groups one section of a screen, with its title (and an optional link) inside. */
+@Composable
+fun Panel(
+    title: String,
+    modifier: Modifier = Modifier,
+    action: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    Column(
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(vertical = 6.dp),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                title.uppercase(),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f).padding(vertical = if (action == null) 10.dp else 0.dp),
+            )
+            action?.invoke()
+        }
+        content()
+    }
 }
 
 /** A two-part bar: yours and others', so the split is visible at a glance. */
