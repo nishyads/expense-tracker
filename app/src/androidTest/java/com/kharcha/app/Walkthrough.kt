@@ -8,6 +8,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
@@ -99,7 +100,7 @@ class Walkthrough {
 
     /** Scrolls the list until a row with this text is on screen, then taps it. */
     private fun scrollToAndClick(text: String) {
-        compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText(text))
+        compose.onAllNodes(hasScrollToIndexAction()).onFirst().performScrollToNode(hasText(text))
         click(text)
     }
     private fun swipeUp() = compose.onAllNodes(hasScrollAction()).onFirst().performTouchInput { swipeUp() }
