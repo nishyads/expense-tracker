@@ -114,6 +114,7 @@ object SmsParser {
         }
         val vpa = vpaRe.find(text)?.groupValues?.get(1)?.lowercase()?.takeUnless { it.endsWith("@sbi") && it.startsWith("x") }
         val merchant = findMerchant(text, kind)
+            ?: if (kind == SmsKind.DEBIT && Regex("\\batm\\b|cash withdrawal|cash wdl").containsMatchIn(lower)) "ATM withdrawal" else null
         val towardsCard = paysCard && kind == SmsKind.DEBIT
         return ParsedSms(
             kind = kind,
@@ -247,8 +248,17 @@ object SmsParser {
         return titleCase(s)
     }
 
+    private val acronyms = setOf(
+        "ATM", "UPI", "SBI", "ICICI", "HDFC", "IMPS", "NEFT", "RTGS", "PVR", "KFC", "BBQ", "LIC", "EMI", "IRCTC",
+        "HP", "BP", "IOCL", "HPCL", "BPCL", "OYO", "MRF", "DLF", "ITC", "TCS", "H&M", "NA", "IN",
+    ).minus(setOf("NA", "IN"))
+
+    /** "SWIGGY" -> "Swiggy", "RAJU TEA STALL" -> "Raju Tea Stall", keeping real acronyms like ATM, IRCTC. */
     fun titleCase(s: String): String = s.split(' ').joinToString(" ") { w ->
-        if (w.length <= 3 && w.all { it.isUpperCase() || it.isDigit() } && w.any { it.isLetter() }) w
-        else w.lowercase().replaceFirstChar { it.uppercase() }
+        when {
+            w.uppercase() in acronyms -> w.uppercase()
+            w.any { it.isDigit() } -> w
+            else -> w.lowercase().replaceFirstChar { it.uppercase() }
+        }
     }
 }

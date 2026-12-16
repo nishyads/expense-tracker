@@ -80,6 +80,7 @@ class SmsParserTest {
         assertEquals(SmsKind.DEBIT, r.kind)
         assertEquals(200000L, r.amountPaise)
         assertEquals(2300000L, r.balancePaise)
+        assertEquals("ATM withdrawal", r.merchant)
     }
 
     @Test fun kotakUpiSent() {
@@ -122,6 +123,12 @@ class SmsParserTest {
     @Test fun ignoresUntrustedSender() {
         assertNull(p("VM-SWIGGY", "Rs 250 spent on your order. Enjoy!"))
         assertNull(p("+919876543210", "Sent Rs.500 to you"))
+    }
+
+    @Test fun namesReadNicely() {
+        assertEquals("Raju Tea Stall", SmsParser.titleCase("RAJU TEA STALL"))
+        assertEquals("Amazon Pay India", SmsParser.titleCase("AMAZON PAY INDIA"))
+        assertEquals("IRCTC Ticket", SmsParser.titleCase("IRCTC TICKET"))
     }
 
     @Test fun indianAmountFormat() {

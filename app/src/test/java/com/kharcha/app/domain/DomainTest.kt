@@ -51,6 +51,7 @@ class DomainTest {
     @Test fun categories() {
         assertEquals(Categories.FOOD, Categorizer.guess("Swiggy", null))
         assertEquals(Categories.TRAVEL, Categorizer.guess("Uber India", null))
+        assertEquals(Categories.CASH, Categorizer.guess("ATM withdrawal", null))
         assertEquals(Categories.GROCERIES, Categorizer.guess(null, "blinkit.payu@hdfcbank"))
         assertNull(Categorizer.guess("Rahul Sharma", null))
         assertEquals("zomato", Categorizer.merchantKey("Zomato Ltd", null))

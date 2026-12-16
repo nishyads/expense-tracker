@@ -6,6 +6,7 @@ import android.view.KeyEvent
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -76,7 +77,13 @@ class Walkthrough {
         File(dir, "steps.txt").writeText(log.toString())
     }
 
-    private fun back() { instr.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK); compose.waitForIdle() }
+    /** The on-screen back arrow when there is one (the system back key can be eaten by the keyboard). */
+    private fun back() {
+        val arrow = compose.onAllNodes(hasContentDescription("Back"))
+        if (arrow.fetchSemanticsNodes().isNotEmpty()) arrow.onFirst().performClick()
+        else instr.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        compose.waitForIdle()
+    }
 
     private fun tab(label: String) = compose.onNode(
         hasText(label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab),
@@ -137,6 +144,7 @@ class Walkthrough {
             click("Cancel")
         }
         step("people after") { back(); shot("people-after") }
+        step("all-in-one home check") { tab("Home"); shot("home-with-emi") }
 
         step("spends") { tab("Spends"); shot("spends") }
         step("spend detail") { click("Swiggy"); shot("txn-detail"); swipeUp(); shot("txn-detail-bottom"); back() }
